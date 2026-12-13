@@ -88,15 +88,17 @@ Step 3: 展示会议列表供用户选择（如只有 1 场则自动选中）
 
 Step 4: 对每场选中的会议并行执行：
         a. get_meeting(meeting_id) → 提取主题、起止时间、host 信息
-        b. **录制列表查询顺序**（必须先 --meeting-id，再 --meeting-code，再按时间范围搜索）：
-           i.   首选：`tmeet record list --meeting-id "<id>" --compact`
+        b. **录制列表查询顺序**：
+           ⚠️ CLI v1.1.0 起 `record list` 已废弃，统一改用 `record search`（`record` 命令组现为 access/content/permission-apply/search/settings-set/share-set）。
+           ⚠️ 更优路径：`meeting list-ended --start ... --end ... --format json-pretty` 返回值已直接内嵌 `records[]`（含 record_file_id）和 `minutes[].minute_id`，多数会议无需再单独查录制列表，优先从 list-ended 结果提取。
+           i.   首选：`tmeet record search --meeting-id "<id>" --compact`
                - 大多数情况下 --meeting-id 可获取录制数据
-           ii.  如为空：改用 `tmeet record list --meeting-code "<code>" --compact`
+           ii.  如为空：改用 `tmeet record search --meeting-code "<code>" --compact`
                - 部分会议 --meeting-id 权限不足时，--meeting-code 可获取
-           iii. **如仍为空**：改用 `tmeet record list --start "<YYYY-MM-DD>T00:00:00+08:00" --end "<YYYY-MM-DD>T23:59:59+08:00" --compact`
+           iii. **如仍为空**：改用 `tmeet record search --start "<YYYY-MM-DD>T00:00:00+08:00" --end "<YYYY-MM-DD>T23:59:59+08:00" --compact`
                - ⚠️ 关键补充：`list-ended` API 可能只返回会议元数据中登记的时段（如周期性会议的上午场次），而实际的长时间录制/转写是另一段独立录制文件
-               - `record list --start --end` 按时间范围搜索所有录制，**可以发现 list-ended 未返回的录制**
-               - 实测案例：周期性会议（CLI bot 主持），list-ended 只返回上午场（09:30-10:00），但下午场（13:33-16:45）的3小时转写通过 record list --start --end 成功发现
+               - `record search --start --end` 按时间范围搜索所有录制，**可以发现 list-ended 未返回的录制**
+               - 实测案例：周期性会议（CLI bot 主持），list-ended 只返回上午场（09:30-10:00），但下午场（13:33-16:45）的3小时转写通过 record search --start --end 成功发现
            iv.  以上三种方式均返回空 → 执行 Step 4.5 的 CLI bot 会议处理流程
         c. 提取 record_file_id 后，get_meeting_participants(meeting_id) → 提取参会人名单
            ⚠️ 如返回 9042 权限错误，从 Step 5 的转写中提取发言人
@@ -144,11 +146,15 @@ Step 5: 对每个 record_file_id 获取内容（按优先级，性能优化）�
            → 2026-10-12 下午场「两融类需求灰度升级事项沟通」实测：records 为空但 minutes[0] 存在，此命令成功取回全量结论
         a. 【自动化触发优先】先调用 Playwright 自动化脚本（`activate_recording.py`）搜索会议号并自动点击“录制/查看/AI纪要”激活转写，确保腾讯云服务端启动转码与文本渲染。
         b. 【优先·最快】Bash 调用 tmeet CLI（1 次调用获取全部）：
-           Bash: tmeet record transcript-get --record-file-id "<id>" --pid "0" --compact
+           ⚠️ CLI v1.1.0 起命令变更为 `record content --action ...`（旧 `record transcript-get` / `record smart-minutes` 已废弃，报 unknown flag: --record-file-id）
+           Bash: tmeet record content --action transcript --record-file-id "<id>" --meeting-id "<meeting_id>" --pid "0" --compact
            → 一次性返回全部段落（无论多少段都只调用 1 次）
+           → 返回结构：data.minutes.paragraphs[]，每段含 speaker.user_name / sentences[].words[].text / start_time
+           → 参会人接口 9042 无权限时，从 paragraphs[].speaker.user_name 去重提取发言人名单（按首次出现顺序）
            → 如成功，跳过 Step 5c/5d
+           【record content 命令矩阵】minutes(file)=--action minutes --record-file-id；todos=--action todos --record-file-id；transcript=--action transcript --record-file-id --meeting-id --pid；paragraphs=--action paragraphs --record-file-id --meeting-id（仅时间轴无发言人）
         c. 【降级·AI纪要】如录制列表为空或 CLI 抓取失败，自动调用 AI 智能纪要接口：
-           Bash: tmeet record smart-minutes --record-file-id "<id>" --compact
+           Bash: tmeet record content --action minutes --record-file-id "<id>" --compact
            或:   tmeet record search --query-field smart_minutes --query "<关键词/会议号>" --compact
            → 直接获取腾讯会议 AI 编译的智能总结与待办
         d. 【纯净真实性保障】会议纪要内容必须 100% 严格以【腾讯会议】转写/AI纪要原文为唯一事实依据，严禁混入或关联本地 Obsidian 需求单中未经会议提及的任何虚构或补充内容。

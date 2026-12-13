@@ -65,6 +65,8 @@ planned-schedule/scripts/*.html
 planned-schedule/scripts/*.md
 planned-schedule/scripts/__pycache__/
 
-# Archive packages
+# Archive packages & trash/backups
 *.zip
+.trash/
+*.bak-*
 

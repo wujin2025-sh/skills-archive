@@ -2,6 +2,46 @@
 # -*- coding: utf-8 -*-
 """Generic Coremail webmail draft saver using local skill config and encryption key"""
 
+# ==============================================================================
+# 【收件人按部门消歧匹配规则】2026-12-07 固化 —— 以后同名匹配照此规则改
+# ------------------------------------------------------------------------------
+# 背景 / 踩坑：
+#   1. 旧逻辑：在收件人框输入姓名后直接 keyboard.press("Enter")，命中通讯录下拉
+#      的首个候选。当公司内存在同名人员时，首个候选未必是目标人。
+#   2. 真实案例：输入「王昕」，通讯录返回 8 个候选，首个(默认 hover)是
+#      wangxin10@gtht.com /资产托管部/，而人员部门对应关系表里登记的是
+#      「王昕,营运管理部」，正确邮箱为 wangxin5@gtht.com /营运管理部/。
+#      直接 Enter 导致选错部门的人。
+#
+# 通讯录下拉候选 DOM 结构（探测所得，改动前务必先复核）：
+#   容器选择器：li.u-select-item （等价 li[data-role='item']）
+#   候选文本格式："姓名" <邮箱> /部门/上级部门/公司
+#     例："王昕" <wangxin5@gtht.com> /营运管理部/总部/国泰海通证券股份有限公司
+#   注意：部门路径第一段才是本人部门；同名不同人仅部门段不同。
+#
+# 匹配规则（按顺序，命中即止）：
+#   Step 1 输入姓名后等待下拉候选出现（最多 12×200ms）。
+#   Step 2 正则 '"(.+?)"\s*<([^>]+)>\s*(.*)' 解析出 姓名/邮箱/部门路径。
+#   Step 3 先按“完整显示姓名 == 输入姓名”精确过滤，排除「王昕欣」「王昕柳」等
+#          前缀相近的人。
+#   Step 4 用人员部门对应关系表.csv 里该人的部门，对候选部门路径做
+#          "/部门/" 段精确包含匹配（避免子串误命中），命中则 click 该候选。
+#   Step 5 兜底：表里有部门但下拉没匹配到 → 打印 WARN 后回退 Enter；
+#          表里无部门且仅 1 个精确候选 → 直接 click；多候选且无部门 → 回退 Enter。
+#
+# 涉及代码：
+#   - load_name_dept_map(csv_path)          读 CSV 建 {姓名: {部门...}} 映射
+#   - select_contact_by_dept(frame,...)     按部门选中正确候选，返回是否命中
+#   - main() 中 To / CC 两个填入循环：先调该函数，未命中才 press("Enter")
+#
+# 数据源：人员部门对应关系表.csv（列头：人员,部门；路径见 SKILL 的 config.json csv_path）
+# 维护提示：
+#   - 同名人员增加时，只需在 CSV 里登记正确的「人员,部门」，脚本自动生效。
+#   - 若 Coremail 改版导致下拉 DOM/文本格式变化，先跑 probe 脚本确认结构，
+#     再改上面的 dropdown_sel 与解析正则。
+#   - 此脚本为公共脚本，meeting-invite 等所有 Coremail 草稿技能共用，改动影响面广。
+# ==============================================================================
+
 import os
 import re
 import csv
@@ -122,6 +162,99 @@ def resolve_recipient_from_body(body_text, csv_path):
     if len(name) <= 4:
         return name
     return None
+
+def load_name_dept_map(csv_path):
+    """Build {name: {dept1, dept2, ...}} from the personnel roster CSV.
+
+    见文件顶部【收件人按部门消歧匹配规则】Step 4 的数据源说明。
+    返回 姓名 -> 部门集合（同名多部门时保留全部，供 select_contact_by_dept 匹配）。
+    """
+    mapping = {}
+    if not csv_path or not os.path.exists(csv_path):
+        return mapping
+    for encoding in ['utf-8', 'gbk', 'gb2312']:
+        try:
+            with open(csv_path, 'r', encoding=encoding) as f:
+                for row in csv.DictReader(f):
+                    name = row.get('人员', '').strip()
+                    dept = row.get('部门', '').strip()
+                    if name:
+                        mapping.setdefault(name, set())
+                        if dept:
+                            mapping[name].add(dept)
+            break
+        except Exception as e:
+            print(f"    [!] Could not read roster CSV ({encoding}): {e}")
+            continue
+    return mapping
+
+
+def select_contact_by_dept(frame, name, name2dept):
+    """Pick the correct autocomplete entry for a name using roster department.
+
+    完整规则见文件顶部【收件人按部门消歧匹配规则】。要点：
+    - 下拉候选 li.u-select-item 文本: "姓名" <邮箱> /部门/上级/公司
+    - 同名时首个候选默认被选中，直接 Enter 会选错（如王昕→资产托管部）
+    - 先精确匹配完整姓名，再按 CSV 部门做 "/部门/" 段匹配，命中则 click
+    - 返回 True 表示已选中；False 由调用方回退到 Enter
+    """
+    dropdown_sel = "li.u-select-item, li[data-role='item']"
+    items = []
+    for _ in range(12):
+        items = frame.query_selector_all(dropdown_sel)
+        if items:
+            break
+        frame.wait_for_timeout(200)
+    if not items:
+        return False
+
+    parsed = []
+    for el in items:
+        try:
+            txt = (el.inner_text() or "").strip()
+        except Exception:
+            continue
+        m = re.match(r'"(.+?)"\s*<([^>]+)>\s*(.*)', txt, re.S)
+        if m:
+            parsed.append({
+                "name": m.group(1).strip(),
+                "email": m.group(2).strip(),
+                "path": m.group(3).strip(),
+                "el": el,
+            })
+
+    # Only consider entries whose full display name equals what we typed
+    exact = [x for x in parsed if x["name"] == name]
+    if not exact:
+        return False
+
+    depts = name2dept.get(name, set())
+    if depts:
+        for dept in depts:
+            for x in exact:
+                # Department path is "/dept/parent/..."; match the segment exactly
+                if f"/{dept}/" in x["path"]:
+                    try:
+                        x["el"].click()
+                        print(f"    [dept-match] {name} -> {x['email']} ({dept})")
+                        return True
+                    except Exception as e:
+                        print(f"    [!] click candidate failed: {e}")
+                        return False
+        print(f"    [WARN] roster dept(s) {depts} not found in dropdown for '{name}'; falling back to Enter")
+        return False
+
+    # No roster department: safe to accept when there is a single exact match
+    if len(exact) == 1:
+        try:
+            exact[0]["el"].click()
+            print(f"    [exact-match] {name} -> {exact[0]['email']}")
+            return True
+        except Exception:
+            return False
+    print(f"    [WARN] multiple exact matches for '{name}' but no roster dept; falling back to Enter")
+    return False
+
 
 def md_to_html(md: str) -> str:
     """Minimal Markdown to HTML converter to preserve spacing, bolding and breaks"""
@@ -258,6 +391,8 @@ def main():
     print("[0] Loading mail credentials...")
     url, email, password, csv_path = load_mail_credentials()
     print(f"    Loaded config: URL={url}, Username={email}")
+    name2dept = load_name_dept_map(csv_path)
+    print(f"    Loaded roster departments for {len(name2dept)} unique names")
 
     if args.recipients:
         recipients = [r.strip() for r in re.split(r'[,，\s]+', args.recipients) if r.strip()]
@@ -387,7 +522,9 @@ def main():
                             pass
                         compose_frame.keyboard.type(r, delay=30)
                         compose_frame.wait_for_timeout(800)
-                        compose_frame.keyboard.press("Enter")
+                        # 按部门消歧选中同名候选；未命中才回退 Enter（见顶部规则）
+                        if not select_contact_by_dept(compose_frame, r, name2dept):
+                            compose_frame.keyboard.press("Enter")
                         compose_frame.wait_for_timeout(400)
                     print(f"    Filled To: {recipients}")
             else:
@@ -421,7 +558,9 @@ def main():
                             pass
                         compose_frame.keyboard.type(r, delay=30)
                         compose_frame.wait_for_timeout(800)
-                        compose_frame.keyboard.press("Enter")
+                        # 按部门消歧选中同名候选；未命中才回退 Enter（见顶部规则）
+                        if not select_contact_by_dept(compose_frame, r, name2dept):
+                            compose_frame.keyboard.press("Enter")
                         compose_frame.wait_for_timeout(400)
                     print(f"    Filled CC: {cc}")
                 else:

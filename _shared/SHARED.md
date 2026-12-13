@@ -16,7 +16,7 @@
 | :--- | :--- | :--- | :--- |
 | L0 需求依赖反查 | `demand_dep_find.py` | `~/.workbuddy/skills/ba-to-dev/scripts/demand_dep_find.py <需求号> [概念...]` | 本地需求 MD 全库反查；反查词用**业务概念**，禁用 `ipoavl` 等特化字段名 |
 | L1 接口/功能号契约（**首选**） | **fwzl-mcp**（服务治理 MCP） | `mcp__fwzl-mcp__functionQueryServiceByKeyWord` / `queryServiceParameterByFuncCode` / `queryParentFunction` / `queryChildFunction`；端点为 `https://sg.gtht.com.cn/api/v1/mcp/byApplication/fwzlMcpServer/mcp`（streamable_http，无需浏览器/登录态） | **默认首选**：按功能号/关键字查存在性、基本信息（功能号/名称/类型/所属系统/负责人）、出入参(IN/OT/HD)、调用链；本地库未收录的纯数字功能号也可命中；判定存在只用 `functionQueryServiceByKeyWord`（查不到仅=未收录，不反证不存在） |
-| L1 本地接口知识库（**兜底**） | SQLite | `/Volumes/Macintosh HD_Data/WorkBuddy/需求分析/rules-raw/.interface_store.db`（`interfaces` / `interface_fields`） | **仅当 fwzl-mcp 不可用（401/403/网关不可达/工具未加载）或未命中时**：毫秒级 3257 接口/82421 字段明细；**参数/菜单类概念**（如「融资规模设置」「净资本比例」）在 `name/code/description` 常 0 命中，须改按 `table_name` 回查（→ S24 信用交易规模参数 `creditscale`），不得退化成「融资」等泛词做同族扩展 |
+| L1 本地接口知识库（**兜底**） | SQLite + `batch_iface_check.py` | `/Volumes/Macintosh HD_Data/WorkBuddy/需求分析/rules-raw/.interface_store.db`（`interfaces` / `interface_fields`）；批量脚本 `~/.workbuddy/skills/ba-to-dev/scripts/batch_iface_check.py <号1> <号2> ...` | **仅当 fwzl-mcp 不可用（工具数=0 / 401/403 / 未命中）或未命中时**：毫秒级 3257 接口/82421 字段明细；**优先用 batch_iface_check.py 一条命令核完全部号**（输出即文档表格，`--search "高流通"` 反查口径字段是否存在）；**参数/菜单类概念**（如「融资规模设置」「净资本比例」）在 `name/code/description` 常 0 命中，须改按 `table_name` 回查（→ S24 信用交易规模参数 `creditscale`），不得退化成「融资」等泛词做同族扩展 |
 | L1.4 接口号↔菜单双向反查库（**2026-11-20 新增**） | `menu_interface_query.py` + SQLite | 脚本 `~/.workbuddy/skills/ba-to-dev/scripts/menu_interface_query.py`；源 `/Volumes/Macintosh HD_Data/WorkBuddy/需求分析/rules-raw/菜单调用接口汇总.md`；索引 `.menu_interface.db`（首次自动建，源更新自动重建） | **接口↔前台菜单双向反查**：①接口→菜单（`--code`/`--extract`，供 ba-to-dev 评审纪要第 4 项「前端界面」）；②菜单→接口（`--menu <名>` / `--menu-extract "<原文>"` 出完整去重接口号清单，供后续 fwzl-mcp 检索/第 5 项接口交互）。718 Web 平台菜单/1.1 万调用，毫秒级。**体系边界**：仅覆盖 qyyx/Web 平台菜单（5 位业务代码）；集中清算/营运 C++ 柜台菜单（6 位功能号如 504015）、低延时功能号（739xxxx）属另一体系、无 ESB 接口号，改走 CBM；8 位综合理财号+外围号可反查，公共接口命中多菜单按业务语义筛选、泛词多命中用 `--menu <精确名>` 收敛。与 L1 fwzl-mcp **互补**（前者答"接口↔前台菜单功能号"，fwzl-mcp 答"接口入参出参/所属系统"） |
 | L1.5 订阅矩阵库 | SQLite | 同目录 `.subscription_matrix.db`，见下方「订阅矩阵库」块 | 文件编号 → 输出系统 / 消费者方向 |
 | L2 代码知识图谱 | `codebase-memory-mcp` | `~/.local/bin/codebase-memory-mcp cli` 或 MCP `search_code` / `get_code_snippet` / `trace_path` | 项目 `jzjy` / `dys` / `jzqs` / `grc` / `cszx`；**中文业务词 0 命中是常态**，改英文符号 + `--path-filter` |
@@ -111,9 +111,15 @@
 | 回答 | 各系统改了什么 | 走哪条接口/文件、承载什么字段、落在哪张表 |
 | 触发 | 每份 BA 需求（`ba-to-dev` P0#6） | **仅含接口号 / 文件编号且已核对**（`ba-to-dev` P0#26）；无交互整节省略 |
 
-**6 条绘制铁律**：① 节点**只画业务系统中文全称**（`system_list.csv`），DB 表 / 内存表 / 缓存只能写成节点内注记或箭头标签，严禁画成外部节点；② 每条箭头带**编号 + 中文名 + 方向（下发/回流/调用）**，编号必须经接口核对，未核对标 🔴 并写入第四章，**严禁编造编号与方向**；③ 标签补**字段承载**（如 `extstr 承载对手方股东账户`）与是否下发口径，「不下场」用图下文字注记、不画箭头；④ 三态标注 🟢/🟡/🔴，图下附「证据出处」（接口库 / 源码文件:行号 / dbq 库表 / 需求号）；⑤ `ba-to-dev` 中**只置于三（二）系统间协作段**，严禁进评审纪要（P0#4），不与五章「知识积累」重复；⑥ 编号、方向、字段以 **接口核对 + DB-First + 订阅矩阵库** 三重实证为准。
+**6 条绘制铁律**：① 节点**只画业务系统中文全称**（`system_list.csv`），DB 表 / 内存表 / 缓存只能写成节点内注记或箭头标签，严禁画成外部节点；② 每条箭头带**编号 + 中文名 + 方向（下发/回流/调用）**，编号必须经接口核对，未核对标 🔴 并写入第四章，**严禁编造编号与方向**；③ 标签补**字段承载**（如 `extstr 承载对手方股东账户`）与是否下发口径，「不下场」用图下文字注记、不画箭头；④ 三态标注 🟢/🟡/🔴，图下附「证据出处」（接口库 / 源码文件:行号 / dbq 库表 / 需求号）——**场景化分支见下方「结构四原则」第 4 条**；⑤ `ba-to-dev` 中**只置于三（二）系统间协作段**，严禁进评审纪要（P0#4），不与五章「知识积累」重复；⑥ 编号、方向、字段以 **接口核对 + DB-First + 订阅矩阵库** 三重实证为准。
 
-**落点**：`ba-to-dev` → 三（二）模板与 A37/Q49 范例（`validate_ba_md.py` R1–R9 不校验 Mermaid，加图不改变门禁）；`biz-logic-query` → 查到文件编号 / 接口族时，用会话可视化卡片呈现同一张图，编号与方向直接取订阅矩阵与接口核对结论。
+**结构四原则（2026-11-27 固化，R2610270071 实测）**：
+1. **按时间尺度拆图**：一张图混入联机实时 / 日终 T+1 / 偶发配置三种时间尺度必然交叉成「面条图」，调间距无解；拆成「联机链路图」+「日终文件链路图」，**一图一尺度一主题**，图题标尺度。判据：出现跨尺度三角回路（如 `T↔G + G→C→T`）即拆图，不靠改布局硬塞。
+2. **消除自环语义错误**：`A→A` 不能表达「回切/回退到内置逻辑」——被调用的内置逻辑（如全局 90 核心）必须画成**独立节点**，用 `T -.-> R` 表达降级路径；真自环只表示系统内部处理，且应在时序图而非数据流图表达。
+3. **线型编码交互性质**：实线 `-->`=联机实时、点线 `-.->`=应急/降级、粗线 `==>`=文件/批量，配图例；**配色克制**，数据流图 ≤2 色系，颜色**不编码系统归属**（对理解数据流零增益，反增阅读负担）。
+4. **证据元数据归位（铁律④的场景化分支，不推翻通用规则）**：简单图（少量短边标签）→ 三态仍标箭头上；复杂图（已按时间尺度拆图 / 边标签带表名与说明 / 长标签撑宽画布）→ **三态与表名字段下沉图下注记**，图本体只留业务语义，图下另附「证据出处」（订阅矩阵编号 / 接口库 / 源码文件:行号 / dbq 库表 / 需求号）。两分支的三态判定必须一致，均遵守 SHARED「证据可信度三态」。
+
+**落点**：`ba-to-dev` → 三（二）模板与 A37/Q49 范例（`validate_ba_md.py` R1–R9 不校验 Mermaid，加图不改变门禁）；`biz-logic-query` → 查到文件编号 / 接口族时，用会话可视化卡片呈现同一张图，编号与方向直接取订阅矩阵与接口核对结论。渲染参数（Obsidian 围栏、宽高比、字号/间距、渲染链降级）归 `mermaid-skill`，不写进本块。
 <!-- SHARED:dataflow_diagram END -->
 
 ---
@@ -158,3 +164,4 @@
 | :--- | :--- | :--- |
 | 2026-11-13 | v1.0 | 初建：从 ba-to-dev / biz-logic-query 抽取 6 个共性块，建立 apply/check 机制；首次全量同步补齐 4 处漂移（澄清协议、订阅矩阵、数据流图、权威源/可信度分级） |
 | 2026-11-13 | v1.1 | 发现 `.chat/skills/biz-logic-query/SKILL.md` 是独立旧副本（非软链接），新增 `mirrors` 镜像同步与逐字一致性校验；`scripts/` 为硬链接无需处理 |
+| 2026-11-27 | v1.2 | `dataflow_diagram` 块新增「结构四原则」：按时间尺度拆图 / 消除自环 / 线型编码+≤2 色 / 三态与表名在复杂图下沉注记（铁律④场景化分支）；渲染参数分流到 `mermaid-skill` |

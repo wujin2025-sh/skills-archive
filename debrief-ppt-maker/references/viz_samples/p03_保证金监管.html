@@ -1,0 +1,49 @@
+<!-- Q4 实战样例 · SLIDE 3 p03_保证金监管；仅作结构参考，数字/措辞须按当季源 md 重写 -->
+<div class="viz-grid">
+  <div class="viz-card">
+    <h4><span class="badge" style="background:#0C72BB;">法</span> 取值优先级 · 源码逆向实证</h4>
+    <div class="viz-sec">三处调用点：个性化 → 证券级 → 公司兜底</div>
+    <div class="viz-flow">
+      <div class="viz-node"><span class="vk">个性化比例</span><span class="vv">−1.0</span><span class="vs">负值哨兵 · 先剔除</span></div>
+      <span class="viz-arw">➔</span>
+      <div class="viz-node"><span class="vk">证券级比例</span><span class="vv">券级</span><span class="vs">我司融资标的优先</span></div>
+      <span class="viz-arw">➔</span>
+      <div class="viz-node hi"><span class="vk">公司级兜底</span><span class="vv">0.8</span><span class="vs">参数中心下发 · 最终生效</span></div>
+    </div>
+    <div class="viz-sec">一周窗口双轨实施</div>
+    <div class="viz-tl">
+      <div class="viz-tls"><div class="viz-dot done">✓</div><div class="viz-dt">11/22</div><div class="viz-dx">通知下发<br>4 Story 拆解</div></div>
+      <div class="viz-tls"><div class="viz-dot done">✓</div><div class="viz-dt">11/24</div><div class="viz-dx">三方对齐<br>7 项待办到人</div></div>
+      <div class="viz-tls"><div class="viz-dot done">✓</div><div class="viz-dt">11/28</div><div class="viz-dx">通用券参数下发<br>清算后存量刷入</div></div>
+      <div class="viz-tls"><div class="viz-dot run">▶</div><div class="viz-dt">11/30</div><div class="viz-dx">正常启用<br>释放多余保证金</div></div>
+    </div>
+    <div class="viz-chips" style="margin-top:10px;">
+      <span class="viz-chip">开仓风控</span>
+      <span class="viz-chip">合约落库 ext_amt1</span>
+      <span class="viz-chip">可开仓额度反算</span>
+    </div>
+  </div>
+
+  <div class="viz-card dark">
+    <h4><span class="badge" style="background:#1F497D;">证</span> 存量剔除与跨系统同步</h4>
+    <div class="viz-sec">存量两步剔除法 · 清算脚本后写核对脚本全量验证</div>
+    <div class="viz-flow">
+      <div class="viz-node"><span class="vk">全量合约</span><span class="vs">存量 + 新增<br>同步适用</span></div>
+      <span class="viz-arw">➔</span>
+      <div class="viz-node"><span class="vk">两步剔除</span><span class="vs">个性化 −1<br>比例 ≤0.8 / 非我司标的</span></div>
+      <span class="viz-arw">➔</span>
+      <div class="viz-node ok"><span class="vk">清单调整</span><span class="vs">按业务清单<br>单独调整</span></div>
+    </div>
+    <div class="viz-sec">跨 6 系统协同 + 口径实证</div>
+    <div class="viz-chips">
+      <span class="viz-chip">参数后台</span><span class="viz-chip">信创域</span><span class="viz-chip">集中交易</span>
+      <span class="viz-chip">集中清算</span><span class="viz-chip">华锐</span><span class="viz-chip">顶点</span>
+    </div>
+    <div class="viz-chips" style="margin-top:6px;">
+      <span class="viz-chip gold">N12(8) 内外 API 万倍口径</span>
+      <span class="viz-chip gold">DBX decimal(12,8) 实证</span>
+      <span class="viz-chip ok">SIT 融资 0.8 / 融券 1.0</span>
+    </div>
+    <div class="viz-concl"><b>实施效果：</b>业务无中断 · 客户无投诉 · 数据无误差；兜底参数改由参数中心取公司级值，生态柜台券级比例同步。</div>
+  </div>
+</div>

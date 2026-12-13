@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
 """把 02 模块双页（本季度需求指标看板 + 版本集成发布情况）一次性落入述职 HTML。
 
+落位已符合四模块新顺序（2026-12-08 定稿）：替换母版 P7 为需求指标看板、
+在其后插 P8 版本发布，数字化页（驾驶舱/AI）自然顺延到 P09/P10——
+即 ①核心专项 → ②需求指标与交付实证 → ③数字化与效能治理 → ④规划与讨论。
+layout 的 kpi_page/release_page/insert_before 数字无需改动，改了反而破坏顺序。
+
 取代旧版手工分两步的做法（先替换 P7、再 insert_release_slide.py 插 P8）：
 本脚本从**原始母版** --base 重建，同时完成：
   1. 注入两段内页 CSS
@@ -40,7 +45,7 @@ SLIDE_TPL = """<!-- ==================== 新增页：版本集成发布情况（
     <div class="logo-box"><span>国泰海通</span></div>
     <span class="ht-num">__NUM__</span>
     <span class="ht">版本集成发布情况</span>
-    <span class="ht-tag">02 模块 · 集成发布实证</span>
+    <span class="ht-tag">02 模块 · 交付实证</span>
     <span class="hn">GUOTAIHAITONG | 吴进</span>
   </div>
   <div class="bp">

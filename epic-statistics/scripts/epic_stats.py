@@ -38,11 +38,20 @@ CANDIDATE_WIDE_DIRS = [
     Path.home() / ".workbuddy/skills/wide-table-query/scripts",
 ]
 
-EPIC_COL = "史诗编号"
-REQ_COL = "需求编号"
-TITLE_COL = "Story标题"
-SYSTEM_COL = "Story系统"
-STATUS_COL = "Story状态"
+# 列名兼容：旧版宽表模板用「史诗编号 / Story标题」，新版用「史诗编号&史诗名称 / 需求名称」
+EPIC_COLS = ("史诗编号", "史诗编号&史诗名称")
+REQ_COLS = ("需求编号",)
+TITLE_COLS = ("Story标题", "需求名称")
+SYSTEM_COLS = ("Story系统",)
+STATUS_COLS = ("Story状态",)
+
+
+def _col(idx, names):
+    """按候选列名返回列索引，兼容新旧宽表模板；找不到返回 None。"""
+    for n in names:
+        if n in idx:
+            return idx[n]
+    return None
 
 CACHE_TTL = 3600  # 缓存 Excel 有效期（秒），1 小时内直接复用
 
@@ -60,7 +69,8 @@ def ensure_xlsx(epic_no, fresh=False):
     if wide is None:
         raise RuntimeError("未找到 wide-table-query 技能（wide_table_query.py），请先安装该技能")
     download_dir = wide / "downloads"
-    download_dir.mkdir(exist_ok=True)
+    if not download_dir.exists():  # 兼容 symlink 路径下 mkdir(exist_ok=True) 误报 EEXIST
+        download_dir.mkdir(exist_ok=True)
     xlsx = download_dir / f"exported_{epic_no}.xlsx"
     if not fresh and xlsx.exists():
         age = time.time() - xlsx.stat().st_mtime
@@ -101,22 +111,30 @@ def collect(epic_no, fresh=False):
     idx, rows = load_rows(xlsx)
     if not idx:
         raise RuntimeError(f"{xlsx.name} 为空或表头缺失")
+    epic_i = _col(idx, EPIC_COLS)
+    req_i = _col(idx, REQ_COLS)
+    title_i = _col(idx, TITLE_COLS)
+    system_i = _col(idx, SYSTEM_COLS)
+    status_i = _col(idx, STATUS_COLS)
     reqs = {}
     total_records = 0
     for r in rows:
-        if r[idx.get(EPIC_COL)] != epic_no:
+        epic_val = r[epic_i] if epic_i is not None and epic_i < len(r) else None
+        # 新模板列值形如「PG202204-0325+CX-业务-融资保证金调整」，按前缀匹配
+        if not epic_val or not str(epic_val).lstrip().startswith(epic_no):
             continue
-        rid = r[idx.get(REQ_COL)]
+        rid = r[req_i] if req_i is not None and req_i < len(r) else None
         if not rid:
             continue
         total_records += 1
         req = reqs.setdefault(
             rid,
-            {"title": r[idx.get(TITLE_COL)], "systems": set(), "status": set(), "records": 0},
+            {"title": r[title_i] if title_i is not None and title_i < len(r) else None,
+             "systems": set(), "status": set(), "records": 0},
         )
         req["records"] += 1
-        sys_name = r[idx.get(SYSTEM_COL)]
-        st = r[idx.get(STATUS_COL)]
+        sys_name = r[system_i] if system_i is not None and system_i < len(r) else None
+        st = r[status_i] if status_i is not None and status_i < len(r) else None
         if sys_name:
             req["systems"].add(sys_name)
         if st:

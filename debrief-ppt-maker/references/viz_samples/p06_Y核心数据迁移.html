@@ -1,0 +1,54 @@
+<!-- Q4 实战样例 · SLIDE 6 p06_Y核心数据迁移；仅作结构参考，数字/措辞须按当季源 md 重写 -->
+<div class="viz-grid">
+  <div class="viz-card">
+    <h4><span class="badge" style="background:#0C72BB;">迁</span> 双历史库全量导入 · 条数稽核</h4>
+    <div class="viz-sec">源端 → 批量写入 → 目标端一致性稽核</div>
+    <div class="viz-flow">
+      <div class="viz-node"><span class="vk">X 侧原表清单</span><span class="vs">逐表定位<br>口径锁定</span></div>
+      <span class="viz-arw">➔</span>
+      <div class="viz-node"><span class="vk">双历史库</span><span class="vv">2 库</span><span class="vs">jzjy-153<br>rzrq-161</span></div>
+      <span class="viz-arw">➔</span>
+      <div class="viz-node hi"><span class="vk">批量写入</span><span class="vv">5000</span><span class="vs">BatchSize<br>异常即抛错</span></div>
+    </div>
+    <div class="viz-sec">四系统落地分布（14 Story）</div>
+    <div class="viz-bars">
+      <div class="viz-br"><span class="viz-bl">集中清算</span><span class="viz-bt"><span class="viz-bf" style="width:100%;">9</span></span><span class="viz-bv">9</span></div>
+      <div class="viz-br"><span class="viz-bl">低延时自营域</span><span class="viz-bt"><span class="viz-bf soft" style="width:33%;">3</span></span><span class="viz-bv">3</span></div>
+      <div class="viz-br"><span class="viz-bl">经纪集中交易(Y)</span><span class="viz-bt"><span class="viz-bf mist" style="width:11%;">1</span></span><span class="viz-bv">1</span></div>
+      <div class="viz-br"><span class="viz-bl">综合理财账户</span><span class="viz-bt"><span class="viz-bf mist" style="width:11%;">1</span></span><span class="viz-bv">1</span></div>
+    </div>
+    <div class="viz-chips" style="margin-top:9px;">
+      <span class="viz-chip ok">源端条数 = 目标端条数</span>
+      <span class="viz-chip">不做 BUSINESS_CODE 过滤</span>
+      <span class="viz-chip">后台备查 · 物理隔离</span>
+    </div>
+  </div>
+
+  <div class="viz-card dark">
+    <h4><span class="badge" style="background:#1F497D;">收</span> 六类专项归集 · 10/10 全量结束</h4>
+    <div class="viz-sec">六类专项数据（集中清算统一全量承接）</div>
+    <div class="viz-mat">
+      <div class="viz-mc"><b>询价确认</b>逐表承接</div>
+      <div class="viz-mc"><b>行权收益</b>每年度累计</div>
+      <div class="viz-mc"><b>股权激励扣税</b>历史流水</div>
+      <div class="viz-mc"><b>风险信息匹配</b>客户级流水</div>
+      <div class="viz-mc"><b>风险等级不匹配</b>产品级信息</div>
+      <div class="viz-mc"><b>柜台操作行为</b>职工操作</div>
+    </div>
+    <div class="viz-sec">三级可复核映射</div>
+    <div class="viz-flow">
+      <div class="viz-node"><span class="vk">清单</span><span class="vs">原表导出清单</span></div>
+      <span class="viz-arw">➔</span>
+      <div class="viz-node"><span class="vk">表</span><span class="vs">源表名 + 页签定位</span></div>
+      <span class="viz-arw">➔</span>
+      <div class="viz-node hi"><span class="vk">需求</span><span class="vs">迁移口径</span></div>
+    </div>
+    <div class="viz-sec">史诗承接规模</div>
+    <div class="viz-chips">
+      <span class="viz-chip">10 需求 / 14 Story</span>
+      <span class="viz-chip">跨 4 系统</span>
+      <span class="viz-chip ok">Story 状态全部「结束」</span>
+    </div>
+    <div class="viz-concl"><b>数据无丢失 · 全量可备查：</b>为明年核心系统信创替代沉淀完整、可复核的历史数据底座。</div>
+  </div>
+</div>

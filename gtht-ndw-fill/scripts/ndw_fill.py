@@ -42,6 +42,7 @@ SYSTEM_ID_MAP = {
     "低延时交易系统": "164325248684900500",
     "低延时交易系统(大集中-信创域)": "164325248684900500",
     "低延时交易系统（创新域）": "158674333006900117",
+    "低延时全局风控系统": "173208014357600176",
     "集中交易系统": "142891263425277DZ1",
     "集中清算系统": "1539073197362VTA7L",
     "交易参数管理后台系统": "1585110383611MMQ3P",
@@ -616,47 +617,87 @@ def find_local_demand_md(demand_id: str) -> dict:
     return {}
 
 
-def infer_ndw_value(demand_id: str, info: dict, stories: list = None, passed_value: float = None) -> float:
-    """智能推断价值量（优先级，2026-10-28 用户固化）：
-    - 若本地 MD 笔记属性填写了 ndw，优先取 MD 中的价值量值（最高优先级）；
-    - 其次若用户显式传入了指定值，以显式传入为准；
-    - 否则根据改造系统数量智能推断：
-      * 涉及多个系统改造 (>= 2 个系统，如 dys + jzjy / 多 Story 跨系统)：默认 0.5 人月
-      * 单系统改造：默认 0.3 人月
+def _is_multi_system_demand(local_info: dict, stories: list, info: dict) -> bool:
+    """判定需求是否为多系统改造（单系统=0.3 / 多系统=0.5）。判定优先级按事实来源：
+    MD front matter system 列表 > 1 → 线上 Story > 1 条 → Story 涉及 > 1 个不同系统
+    → 标题含跨系统关键字。任一命中即为多系统档。
     """
-    # 2026-10-28 用户固化：MD 笔记属性 ndw 为最高优先级，优先于 --value 显式值
-    local_info = find_local_demand_md(demand_id)
-    if local_info.get("ndw") is not None:
-        return float(local_info["ndw"])
-
-    if passed_value is not None:
-        return float(passed_value)
-
-    # 1. 检查本地 MD 系统数 >= 2
+    # 1. 本地 MD front matter `system:` 列表（如 [dys, jzjy]）> 1
     if len(local_info.get("systems", [])) > 1:
-        return 0.5
-
-    # 2. 检查线上 Story 数量 >= 2 或涉及不同系统
+        return True
+    # 2. 线上 Story 数量 > 1
     if stories and len(stories) > 1:
-        return 0.5
+        return True
+    # 2.5 Story 涉及 > 1 个不同系统
     if stories:
         distinct_sys = {s.get("systemName") for s in stories if s.get("systemName")}
         if len(distinct_sys) > 1:
-            return 0.5
-
+            return True
     # 3. 需求标题与内容关键字
     summary = (info.get("summary") or "")
     if any(kw in summary for kw in ["跨系统", "低延时两融", "集中交易与低延时", "低延时与集中交易", "集中交易与集中清算", "清算与交易"]):
+        return True
+    return False
+
+
+def _is_support_test_story(stories) -> bool:
+    """任一 Story 为配合测试类（单系统联调验证，受理人创建的配合测试）价值量低（0.2）"""
+    if not stories:
+        return False
+    for s in stories:
+        s_title = (s.get("summary") or "") + " " + (s.get("storyTitle") or "")
+        if "配合测试" in s_title:
+            return True
+    return False
+
+
+def infer_ndw_value(demand_id: str, info: dict, stories: list = None, passed_value: float = None,
+                    force_md_value: bool = False) -> float:
+    """智能推断价值量（优先级，2026-11-23 用户纠正固化「单系统一律 0.3」）：
+    **系统档位判定为第一优先级**，MD 笔记属性 ndw 不再盲目覆盖对抗系统事实：
+    - 先按实际改造系统数判定「单系统 / 多系统」（_is_multi_system_demand）：
+      * **多系统档**（system 列表>1 / Story>1 / Story 跨系统 / 标题含跨系统关键字）：
+        取 显式 --value  >  MD ndw（若 >= 0.4 多系统档合理） >  默认 0.5
+      * **单系统档**：一律按 **0.3** —— 即便 MD ndw 误填为 0.5（多系统档），
+        只要实际为单系统即按 0.3 计算，不受 MD 覆盖；
+        显式 --value 优先（支持小缺陷 0.1~0.2）；单 Story 配合测试类按 0.2。
+    根因（2026-11-23 实测 R2611160010）：原「MD ndw 最高优先级」导致单系统需求
+    被误填的 ndw:0.5 覆盖成多系统档值；现改为系统事实优先、MD 仅作同档位参考。
+    ⚠️  --force-md-value（2026-11-26 用户固化，P2 落地点）：当业务方在需求 MD Front Matter
+    显式给出超出档位合理范围的 ndw 值（如监管加急需求 ndw:1.5），且用户明确确认以 MD 值为准时，
+    **无条件采用 MD `ndw` 值**，跳过系统档位判定与 MD 同档位合理性（>=0.4）过滤；
+    仅当 MD 无 ndw 时才回退常规档位推断。适用场景：监管 P1 加急、业务已核定价值量，
+    避免「识别到 MD 高值但被档位拦截 → 依赖人工二次询问确认」的额外一轮往返。
+    """
+    local_info = find_local_demand_md(demand_id)
+
+    # 配合测试类单系统故事价值量低（0.2），优先于系统档位判定
+    if _is_support_test_story(stories) and not _is_multi_system_demand(local_info, stories, info):
+        # ⚠️ --force-md-value 同样覆盖配合测试 0.2 默认（用户显式 MD 值优先）
+        if force_md_value and local_info.get("ndw") is not None:
+            return float(local_info.get("ndw"))
+        return 0.2
+
+    # ——--force-md-value 强制采用 MD ndw（最高优先级，2026-11-26 固化）——
+    if force_md_value:
+        md_ndw = local_info.get("ndw")
+        if md_ndw is not None:
+            return float(md_ndw)
+        # MD 无 ndw 时回退常规档位（不静默吞错）
+
+    # ——系统档位判定（第一优先级）——
+    if _is_multi_system_demand(local_info, stories, info):
+        # 多系统档：显式 --value > MD ndw（仅取 ≥0.4 的多系统档合理值）> 默认 0.5
+        if passed_value is not None:
+            return float(passed_value)
+        md_ndw = local_info.get("ndw")
+        if md_ndw is not None and float(md_ndw) >= 0.4:
+            return float(md_ndw)
         return 0.5
 
-    # 4. 配合测试类 Story（单系统联调验证，受理人创建的配合测试）价值量较低
-    #    注：传入的 stories 若已按「吴进创建的 Story」过滤（--my-story），此处仅针对该 Story 判断
-    if stories:
-        for s in stories:
-            s_title = (s.get("summary") or "") + " " + (s.get("storyTitle") or "")
-            if "配合测试" in s_title:
-                return 0.2
-
+    # ——单系统档：一律 0.3（用户 2026-11-23 纠正固化），显式 --value 可覆盖（小缺陷）——
+    if passed_value is not None:
+        return float(passed_value)
     return 0.3
 
 
@@ -670,7 +711,8 @@ def fill_ndw(demand_id: str, value: float = None, system_name: str = None,
              ignore_story_check: bool = False,
              dry_run: bool = False,
              yes_mode: bool = False,
-             my_story: str = None) -> dict:
+             my_story: str = None,
+             force_md_value: bool = False) -> dict:
     """登记非开发工作量"""
     # 1. 前置强约束：Story 未拆分则不填写（强制重查，防 Story 被删倒挂）
     stories = get_stories(demand_id)
@@ -743,7 +785,8 @@ def fill_ndw(demand_id: str, value: float = None, system_name: str = None,
 
     # 智能推断价值量（多系统改造默认 0.5，单系统默认 0.3；配合测试单系统默认 0.2）
     # 指定 --my-story 时仅按吴进创建的 Story 评估；否则按需求下全部 Story 评估
-    actual_value = infer_ndw_value(demand_id, info, my_stories or stories, value)
+    # --force-md-value 时无条件采用 MD Front Matter ndw（监管加急/业务已核定价值量场景）
+    actual_value = infer_ndw_value(demand_id, info, my_stories or stories, value, force_md_value=force_md_value)
 
     # 所属系统优先级：显式 --system > 吴进创建的 Story（--my-story）> 默认推断
     if my_stories and not system_name:
@@ -884,6 +927,8 @@ def main():
     parser.add_argument("--version-release", "--vr",
                         help="版本发布工作量登记（项目管理类，无需求）：输入如 '参数中心20260918版本'(默认价值量1/交易参数管理后台系统) 或 '集中交易20260918版本'(默认价值量2.5/集中交易系统)")
     parser.add_argument("--ignore-story", action="store_true", help="忽略 Story 拆分状态强行登记")
+    parser.add_argument("--force-md-value", action="store_true",
+                        help="强制采用需求 MD Front Matter 的 ndw 值（如监管加急需求 ndw:1.5 超出档位），无条件跳过系统档位判定与 MD 同档位合理性（>=0.4）过滤；MD 无 ndw 时回退常规档位")
     parser.add_argument("--force", action="store_true", help="强制删除旧记录并重新创建")
     parser.add_argument("--dry-run", action="store_true", help="只预览 payload，不实际提交（默认两段式先 dry-run 展示再确认落库）")
     parser.add_argument("--yes", "-y", "--auto", action="store_true",
@@ -907,7 +952,8 @@ def main():
                            ignore_story_check=args.ignore_story,
                            dry_run=args.dry_run and not args.yes,
                            yes_mode=args.yes,
-                           my_story=args.my_story)
+                           my_story=args.my_story,
+                           force_md_value=args.force_md_value)
             results.append(res)
         print(json.dumps(results, ensure_ascii=False, indent=2))
         return
@@ -950,7 +996,8 @@ def main():
                    ignore_story_check=args.ignore_story,
                    dry_run=args.dry_run and not args.yes,
                    yes_mode=args.yes,
-                   my_story=args.my_story)
+                   my_story=args.my_story,
+                   force_md_value=args.force_md_value)
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 

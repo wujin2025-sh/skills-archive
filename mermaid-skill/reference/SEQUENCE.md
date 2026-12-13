@@ -72,6 +72,8 @@ sequenceDiagram
   Note over A,B: Spanning note
 ```
 
+`Note over` takes **one or two** participant IDs, not a list. To span three adjacent participants, give only the two endpoints (e.g. declared `F,P,G,T,C`, `Note over G,C` spans G→T→C); `Note over G,C,T` is a parse error (`Expecting 'TXT', got ','`).
+
 ## Loops and Conditionals
 
 ```mermaid

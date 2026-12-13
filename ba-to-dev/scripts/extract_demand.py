@@ -274,7 +274,7 @@ def main():
             return args[i + 1] if i + 1 < len(args) and not args[i + 1].startswith("--") else default
         return default
     out = flag("--out")
-    ndw = flag("--ndw", "0.5")
+    ndw_flag = flag("--ndw", None)  # 未显式给定则按改造系统数智能判定（单系统0.3/多系统0.5）
     domain = flag("--domain", "")
     system = flag("--system", "")
     online = "--online" in args
@@ -338,6 +338,14 @@ def main():
     if not domain:
         g = detail.get("groupName", "")
         domain = {"信用": "信用两融", "参数": "交易参数", "清算": "清算与对账"}.get(g, g or "信用两融")
+
+    # 价值量推断（2026-11-23 口径对齐 gtht-ndw-fill「单系统一律 0.3」）
+    # 未显式传 --ndw 时，按传入 --system 的改造系统数智能判定：
+    #   单系统 → 0.3；多系统/未传入/含分隔符（多系统）→ 0.5
+    ndw = ndw_flag
+    if ndw is None:
+        sys_names = [s.strip() for s in re.split(r"[，,、\s]+", system or "") if s.strip()]
+        ndw = "0.5" if len(sys_names) > 1 else "0.3"
 
     doc_title = detail.get("summary") or req_id
 

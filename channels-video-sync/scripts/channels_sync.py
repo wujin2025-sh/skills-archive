@@ -69,9 +69,17 @@ def activate_chrome():
     subprocess.run(["osascript", "-e", '''
     tell application "Google Chrome"
         activate
-        try
-            set index of front window to 1
-        end try
+        repeat with w in windows
+            set ti to 0
+            repeat with t in tabs of w
+                set ti to ti + 1
+                if URL of t contains "channels.weixin.qq.com" then
+                    set active tab index of w to ti
+                    set index of w to 1
+                    exit repeat
+                end if
+            end repeat
+        end repeat
     end tell
     tell application "System Events"
         tell process "Google Chrome"
@@ -97,14 +105,20 @@ def ensure_post_create_page():
         time.sleep(2.5)
         activate_chrome()
     
-    # 极速清理阻断式弱弹窗
+    # 极速清理阻断式弱弹窗（兼容主文档与 wujie-app shadowRoot 残留弹窗）
     exec_js("""
     (function() {
-        const btns = Array.from(document.querySelectorAll('button'));
-        btns.forEach(b => {
-            if (b.innerText.includes('我知道了') || b.innerText.includes('取消') || b.classList.contains('weui-desktop-dialog__close-btn')) {
-                b.click();
-            }
+        const roots = [document];
+        const w = document.querySelector('wujie-app');
+        if (w && w.shadowRoot) roots.push(w.shadowRoot);
+        roots.forEach(root => {
+            const btns = Array.from(root.querySelectorAll('button, .weui-desktop-dialog__close-btn'));
+            btns.forEach(b => {
+                const txt = b.innerText || '';
+                if (txt.includes('我知道了') || txt.includes('取消') || b.classList.contains('weui-desktop-dialog__close-btn')) {
+                    b.click();
+                }
+            });
         });
     })()
     """)
@@ -150,14 +164,15 @@ def wait_for_sheet_and_inject(file_path, timeout=9.0):
         time.sleep(0.2)
     return False
 
-def get_element_coords(selector):
+def get_element_coords(selector, scroll=True):
+    scroll_js = "el.scrollIntoView({block: 'center'});" if scroll else ""
     js = f"""
     (function() {{
         const w = document.querySelector('wujie-app');
         if (!w || !w.shadowRoot) return null;
         const el = w.shadowRoot.querySelector('{selector}');
         if (!el) return null;
-        el.scrollIntoView({{block: 'center'}});
+        {scroll_js}
         const rect = el.getBoundingClientRect();
         return JSON.stringify({{
             x: rect.x + rect.width / 2,
@@ -223,17 +238,29 @@ def auto_handle_original_declaration(timeout=3.5):
         if res and res != "NOT_FOUND":
             try:
                 data = json.loads(res)
-                if data.get("isDone") or data.get("checked"):
+                if data.get("isDone"):
                     return True
             except:
                 pass
         time.sleep(0.15)
     return False
 
+def is_screen_locked():
+    """检查 macOS 当前是否处于锁屏状态（锁屏时系统禁止模拟鼠标键盘）"""
+    try:
+        out = subprocess.check_output(['ioreg', '-n', 'Root', '-d1'], text=True)
+        return '"CGSSessionScreenIsLocked"=Yes' in out
+    except Exception:
+        return False
+
 def sync_to_channels(video_path: str, cover_path: str = None, short_title: str = "",
                       long_title: str = "", description: str = "", collection: str = "大国券商",
                       declare_original: bool = True):
     t0 = time.time()
+    if is_screen_locked():
+        print("❌ 检测到当前 Mac 处于锁屏状态 (CGSSessionScreenIsLocked=Yes)！")
+        print("👉 请先解锁屏幕进入桌面后，再重新执行同步。")
+        return False
     video_abs = os.path.abspath(video_path)
     if not os.path.exists(video_abs):
         raise FileNotFoundError(f"视频母带不存在: {video_abs}")
@@ -313,7 +340,7 @@ def sync_to_channels(video_path: str, cover_path: str = None, short_title: str =
             cover_coords = None
             for _ in range(15):
                 time.sleep(0.25)
-                cover_coords = get_element_coords('.single-cover-uploader-wrap .wrap') or get_element_coords('.single-cover-uploader-wrap')
+                cover_coords = get_element_coords('.single-cover-uploader-wrap .wrap', scroll=False) or get_element_coords('.single-cover-uploader-wrap', scroll=False)
                 if cover_coords:
                     break
             

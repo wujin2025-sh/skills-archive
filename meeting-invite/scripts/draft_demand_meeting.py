@@ -154,9 +154,12 @@ def main():
     email_subject = f"【会议邀请】{meeting_theme}"
     
     # Generate email body
+    # Only prepend the demand header when demand info is actually provided,
+    # otherwise the body would start with stray blank lines.
+    header_lines = [ln.strip() for ln in (args.demand_title, args.demand_url) if ln and ln.strip()]
+    header = ("\n".join(header_lines) + "\n\n\n") if header_lines else ""
     email_body = (
-        f"{args.demand_title}\n"
-        f"{args.demand_url}\n\n\n"
+        f"{header}"
         f"{args.sender} 邀请您参加线上会议\n"
         f"会议主题：{meeting_theme}\n"
         f"会议时间：{meeting_time}\n\n"

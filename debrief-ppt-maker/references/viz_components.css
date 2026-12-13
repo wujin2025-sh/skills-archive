@@ -1,0 +1,66 @@
+/* VIZ-COMPONENTS · 核心专项少字多图 */
+/* 用途：核心专项 P03~P06 正文区的 5 类纯 CSS 图示组件。
+   注入位置：HTML 第二个 </style> 前；由 scripts/viz_helper.py 幂等注入。
+   品牌配色：深蓝 #1F497D / 亮蓝 #0C72BB / 红 #D9232E（仅数值）/ 绿 #2e7d32 / 橙 #b26a00。 */
+.viz-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1;min-height:0;}
+.viz-card{background:#f7faff;border:1px solid #dce8f5;border-radius:7px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-around;min-height:0;overflow:hidden;}
+.viz-card.dark{border-left:4px solid #1F497D;}
+.viz-card h4{font-size:13.2px;font-weight:700;color:#004E97;margin-bottom:6px;display:flex;align-items:center;gap:7px;flex-shrink:0;}
+.viz-sec{font-size:10.8px;font-weight:700;color:#1F497D;margin:6px 0 5px;display:flex;align-items:center;gap:6px;flex-shrink:0;}
+.viz-sec:first-child{margin-top:0;}
+.viz-sec::before{content:"";width:3px;height:11px;background:#0C72BB;border-radius:2px;}
+
+/* 流程链 */
+.viz-flow{display:flex;align-items:stretch;gap:5px;flex-shrink:0;}
+.viz-node{flex:1;background:#fff;border:1px solid #d5e4f5;border-radius:5px;padding:7px 6px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;}
+.viz-node .vk{font-size:11.5px;font-weight:700;color:#1F497D;line-height:1.25;}
+.viz-node .vv{font-family:Arial,sans-serif;font-size:17px;font-weight:800;color:#D9232E;line-height:1.05;}
+.viz-node .vs{font-size:9.6px;color:#66788f;line-height:1.35;}
+.viz-node.hi{background:linear-gradient(135deg,#1F497D,#0C72BB);border-color:#0C72BB;}
+.viz-node.hi .vk{color:#fff;}
+.viz-node.hi .vv{color:#ffe082;}
+.viz-node.hi .vs{color:rgba(255,255,255,0.8);}
+.viz-node.ok{background:#f4fbf5;border-color:#bfe0c4;}
+.viz-node.ok .vk{color:#2e7d32;}
+.viz-node.warn{background:#fffaf0;border-color:#f0dca0;}
+.viz-node.warn .vk{color:#b26a00;}
+.viz-arw{display:flex;align-items:center;color:#0C72BB;font-size:16px;font-weight:800;flex-shrink:0;}
+
+/* 时间轴 */
+.viz-tl{display:flex;gap:0;align-items:flex-start;flex-shrink:0;}
+.viz-tls{flex:1;position:relative;padding:0 3px;text-align:center;}
+.viz-tls::before{content:"";position:absolute;top:9px;left:0;right:0;height:2px;background:#cfe0f5;z-index:0;}
+.viz-tls:first-child::before{left:50%;}
+.viz-tls:last-child::before{right:50%;}
+.viz-dot{position:relative;z-index:1;width:19px;height:19px;border-radius:50%;background:#0C72BB;color:#fff;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px;}
+.viz-dot.done{background:#2e7d32;}
+.viz-dot.run{background:#e8a33d;}
+.viz-dot.next{background:#B8C5D6;color:#133962;}
+.viz-dt{font-size:10.5px;font-weight:700;color:#004E97;line-height:1.25;}
+.viz-dx{font-size:9.4px;color:#55657a;line-height:1.4;margin-top:2px;}
+
+/* 分布条 */
+.viz-bars{display:flex;flex-direction:column;gap:6px;flex-shrink:0;}
+.viz-br{display:flex;align-items:center;gap:8px;}
+.viz-bl{width:104px;flex-shrink:0;font-size:10.4px;color:#333;text-align:right;}
+.viz-bt{flex:1;height:16px;background:#eef4fb;border-radius:3px;overflow:hidden;}
+.viz-bf{height:100%;background:linear-gradient(90deg,#1F497D,#0C72BB);display:flex;align-items:center;justify-content:flex-end;padding-right:6px;color:#fff;font-size:9.5px;font-weight:800;font-family:Arial;}
+.viz-bf.soft{background:linear-gradient(90deg,#4F81BD,#8FA3C0);}
+.viz-bf.mist{background:linear-gradient(90deg,#8FA3C0,#B8C5D6);}
+.viz-bv{width:24px;flex-shrink:0;font-family:Arial;font-size:11.5px;font-weight:800;color:#D9232E;}
+
+/* 矩阵 */
+.viz-mat{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;flex-shrink:0;}
+.viz-mc{background:#fff;border:1px solid #dce8f5;border-left:3px solid #0C72BB;border-radius:4px;padding:6px 8px;font-size:9.8px;color:#445;line-height:1.35;}
+.viz-mc b{display:block;color:#1F497D;font-size:10.6px;margin-bottom:1px;}
+
+/* 标签芯片 */
+.viz-chips{display:flex;flex-wrap:wrap;gap:6px;flex-shrink:0;}
+.viz-chip{background:#fff;border:1px solid #cfe0f5;border-radius:11px;padding:4px 10px;font-size:10.3px;color:#1F497D;font-weight:600;}
+.viz-chip.hot{border-color:#f0c4c4;background:#fff6f6;color:#c62828;}
+.viz-chip.ok{border-color:#bfe0c4;background:#f4fbf5;color:#2e7d32;}
+.viz-chip.gold{border-color:#f0dca0;background:#fffaf0;color:#b26a00;}
+
+/* 结论条 */
+.viz-concl{background:linear-gradient(90deg,#eaf2fb,#f7fbff);border-left:3px solid #0C72BB;border-radius:4px;padding:7px 11px;font-size:10.8px;color:#1F497D;line-height:1.5;flex-shrink:0;}
+.viz-concl b{color:#D9232E;}

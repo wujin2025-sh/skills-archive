@@ -254,13 +254,67 @@ def wait_for_visible_element(page, selectors_list, timeout=5000):
         page.wait_for_timeout(200)
     return None, None
 
+def load_dept_map(csv_path):
+    """读取《人员部门对应关系表》，返回 姓名→部门 映射，用于通讯录同名消歧。"""
+    dept_map = {}
+    if not csv_path or not os.path.exists(csv_path):
+        return dept_map
+    import csv as _csv
+    for enc in ['utf-8-sig', 'utf-8', 'gbk', 'gb2312']:
+        try:
+            with open(csv_path, mode='r', encoding=enc, newline='') as f:
+                for row in _csv.DictReader(f):
+                    name = (row.get('人员') or '').strip()
+                    dept = (row.get('部门') or '').strip()
+                    if name and dept:
+                        dept_map[name] = dept
+            break
+        except Exception:
+            continue
+    return dept_map
+
+def _select_contact_by_dept(page, dept):
+    """在通讯录下拉候选中按 CSV 部门锁定正确联系人；找不到则回退键盘选中。"""
+    import time
+    end = time.time() + 2.5
+    item = None
+    while time.time() < end:
+        for fr in [page] + page.frames:
+            try:
+                for el in fr.query_selector_all('li.u-select-item'):
+                    if not el.is_visible():
+                        continue
+                    txt = (el.inner_text() or '').strip()
+                    if dept and dept in txt:
+                        item = el
+                        break
+            except Exception:
+                pass
+            if item:
+                break
+        if item:
+            break
+        page.wait_for_timeout(150)
+    if item:
+        try:
+            item.evaluate("el => el.click()")
+        except Exception:
+            try: item.click(force=True)
+            except Exception: pass
+        return True
+    page.keyboard.press("ArrowDown")
+    page.wait_for_timeout(100)
+    page.keyboard.press("Enter")
+    return False
+
 # ── 收件人自动填写 ──
-def fill_recipients_fast(page, names):
+def fill_recipients_fast(page, names, dept_map=None):
     """
     逐个输入收件人，并敲击回车+Tab确认，确保 Coremail 稳定解析所有收件人为独立的 Tag 标签。
     """
     if not names:
         return 0
+    dept_map = dept_map or {}
 
     print(f"  [-] 收件人 ({len(names)} 人):")
 
@@ -282,24 +336,29 @@ def fill_recipients_fast(page, names):
     try:
         for name in names:
             page.keyboard.type(name, delay=20)
-            page.wait_for_timeout(600)   # 等待通讯录 AJAX 检索并弹出下拉列表
-            page.keyboard.press("ArrowDown") # 高亮选中下拉菜单中匹配的联系人
-            page.wait_for_timeout(100)
-            page.keyboard.press("Enter")     # 确认选中联系人（转为带邮箱的蓝标签）
+            page.wait_for_timeout(700)   # 等待通讯录 AJAX 检索并弹出下拉列表
+            dept = dept_map.get(name, "")
+            locked = _select_contact_by_dept(page, dept) if dept else False
+            if not locked:
+                page.keyboard.press("ArrowDown")
+                page.wait_for_timeout(100)
+                page.keyboard.press("Enter")
             page.wait_for_timeout(200)   # 等待 Tag 稳定渲染
-            print(f"  [+] Entered recipient: {name}")
+            note = f" (部门: {dept}{'，已锁定' if locked else '，未匹配'})" if dept else ""
+            print(f"  [+] Entered recipient: {name}{note}")
         return len(names)
     except Exception as e:
         print(f"  [!] Failed to type recipients: {e}")
         return 0
 
-def fill_cc_fast(page, names):
+def fill_cc_fast(page, names, dept_map=None):
     """
     逐个输入抄送人，先点击"抄送"展开按钮，再定位 cc 输入框，
     其余交互与收件人一致（逐字输入 + 回车选下拉框）。
     """
     if not names:
         return 0
+    dept_map = dept_map or {}
 
     print(f"  [-] 抄送 ({len(names)} 人):")
 
@@ -334,12 +393,16 @@ def fill_cc_fast(page, names):
     try:
         for name in names:
             page.keyboard.type(name, delay=20)
-            page.wait_for_timeout(600)
-            page.keyboard.press("ArrowDown")
-            page.wait_for_timeout(100)
-            page.keyboard.press("Enter")
+            page.wait_for_timeout(700)
+            dept = dept_map.get(name, "")
+            locked = _select_contact_by_dept(page, dept) if dept else False
+            if not locked:
+                page.keyboard.press("ArrowDown")
+                page.wait_for_timeout(100)
+                page.keyboard.press("Enter")
             page.wait_for_timeout(200)
-            print(f"  [+] Entered CC: {name}")
+            note = f" (部门: {dept}{'，已锁定' if locked else '，未匹配'})" if dept else ""
+            print(f"  [+] Entered CC: {name}{note}")
         return len(names)
     except Exception as e:
         print(f"  [!] Failed to type CC recipients: {e}")
@@ -489,6 +552,11 @@ def save_draft_fast(config, subject, body_file_path, recipient_names=None, cc_na
     username = mail_cfg.get("username", "")
     password = decrypt_password(mail_cfg.get("password", ""))
 
+    csv_path = resolve_csv_path(config)
+    dept_map = load_dept_map(csv_path)
+    if dept_map:
+        print(f"  [*] 已加载部门映射 {len(dept_map)} 人，用于通讯录同名消歧")
+
     if not username or not password:
         print("[ERROR] mail.username/password 未配置"); sys.exit(1)
 
@@ -575,7 +643,7 @@ def save_draft_fast(config, subject, body_file_path, recipient_names=None, cc_na
             cc_filled_count = 0
             if recipient_names:
                 print("[3/5] 填写收件人...")
-                filled_count = fill_recipients_fast(page, recipient_names)
+                filled_count = fill_recipients_fast(page, recipient_names, dept_map)
                 # 收件人填完后，Tab 切换到主题输入框
                 page.keyboard.press("Tab")
                 page.wait_for_timeout(50)
@@ -585,7 +653,7 @@ def save_draft_fast(config, subject, body_file_path, recipient_names=None, cc_na
             # ── Step 3.5: 填写抄送人 ──
             if cc_names:
                 print("[3.5/5] 填写抄送人...")
-                cc_filled_count = fill_cc_fast(page, cc_names)
+                cc_filled_count = fill_cc_fast(page, cc_names, dept_map)
 
             # ── Step 4: 填写主题+正文 ──
             print("[4/5] 填写主题+正文...")

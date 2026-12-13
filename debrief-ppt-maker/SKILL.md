@@ -9,6 +9,25 @@ disable: false
 
 本技能旨在帮助用户快速、高质量地将零散工作内容整理成结构清晰、视觉精美的述职报告PPT（HTML格式，浏览器预览）。
 
+## 内容展开顺序规范（四大模块 · 2026-12-08 用户定稿）
+
+> 述职内容一律按"先讲做了什么 → 再讲做到什么程度 → 最后讲下一步怎么改"的四段式展开。**本规范优先级高于下方「标准页面清单」的历史 S 编号排列。自动化脚本的落位（P07/P08 指标 → P09/P10 数字化）已符合本顺序，无需改 layout 数字。**
+
+| 序 | 模块 | 内容范围 | Q4 定稿对应页（13 页） |
+|---|---|---|---|
+| ① | **核心专项** | 当季 3~6 个业务专项，每专项 1 页（KPI 顶栏 / 场景 / 机制 / SCQA）；如监管应急、还款逻辑深化、QFII 专项、信创内切数据迁移 | P03~P06 |
+| ② | **需求指标与交付实证** | 本季度需求指标看板 + 版本集成发布情况；核心史诗量化看板默认省略（与专项页重复） | P07~P08 |
+| ③ | **数字化与效能治理** | 产品经理个人驾驶舱（截图实证）+ AI 技能体系与知识治理（提效与红线制度化） | P09~P10 |
+| ④ | **后续规划与难点讨论** | 后续工作规划（五阶递进蓝）→ 难点与创新点讨论（压轴）→ 结语 | P11~P13 |
+
+**顺序铁律**：
+
+1. 目录四大模块卡片按 ①→④ 排列，模块名与页码区间同步；每个 pill 的章节号连续。
+2. ② 模块内部顺序固定：`需求指标看板 → 版本集成发布 → 史诗量化看板`（**史诗看板默认省略**：专项页已给史诗数字时视为重复，2026-12-09 定稿；仅独立增量洞察才保留第三页）。
+3. ③ 模块必须排在 ② 之后、④ 之前——**旧版曾把驾驶舱/AI 前置到需求指标之前，已废弃**。
+4. ④ 模块内部固定"规划 → 难点讨论 → 结语"，讨论页压轴衔接 Q&A，结语页不加落款。
+5. **自动化脚本已适配**：`build_quarter_pages.py` / `insert_quarter_pages.py` 的落位已符合本顺序——指标看板替换母版 P7、版本发布插 P8，数字化页自然顺延到 P09/P10，即「②指标 → ③数字化」。**`quarter_config.json → layout` 的 `kpi_page=7` / `release_page=8` / `insert_before=SLIDE 8` 数字保持不变，改了反而破坏顺序。** 2026-12-08 已把配置与脚本的模块命名统一为「需求指标与交付实证」。
+
 ## 默认模板
 
 **模板路径**：`/Volumes/Macintosh HD_Data/Gemini/PPT/模板：2026年XX季度工作述职（姓名）.pptx`
@@ -125,19 +144,19 @@ def emu_to_px(x,y,cx,cy):
 .pfill{height:8px;border-radius:4px;background:linear-gradient(90deg,#1F497D,#0C72BB);}
 .flex-fill{flex:1;}
 
-/* 新增：高管战果总览条 (Executive Summary Strip - 避免流水账首要利器) */
+/* 新增：高管工作总览条 (Executive Summary Strip - 避免流水账的首要手段) */
 .exec-summary-bar{background:linear-gradient(90deg,#102a45,#1F497D,#0C72BB);border-radius:6px;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;color:#ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.08);flex-shrink:0;}
 .exec-item{display:flex;align-items:center;gap:12px;}
 .exec-item .ei-val{font-size:24px;font-weight:800;color:#ffe082;font-family:Arial,sans-serif;line-height:1;}
 .exec-item .ei-text{font-size:12px;color:#ffffff;line-height:1.35;}
 .exec-divider{width:1px;height:26px;background:rgba(255,255,255,0.25);}
 
-/* 新增：SCQA 战役解构标签 (用于核心专项，取代单纯清单罗列) */
+/* 新增：SCQA 专项解构标签 (用于核心专项，取代单纯清单罗列) */
 .scqa-box{background:#ffffff;border:1px solid #dce8f5;border-radius:6px;padding:8px 12px;margin-bottom:8px;flex-shrink:0;}
 .scqa-tag{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:3px;margin-right:6px;display:inline-block;}
-.tag-s{background:#ffebee;color:#c62828;} /* 痛点卡点-红 */
-.tag-a{background:#e3f2fd;color:#1565c0;} /* 战役破局-蓝 */
-.tag-r{background:#e8f5e9;color:#2e7d32;} /* 终局价值-绿 */
+.tag-s{background:#ffebee;color:#c62828;} /* 问题难点-红 */
+.tag-a{background:#e3f2fd;color:#1565c0;} /* 实施方法-蓝 */
+.tag-r{background:#e8f5e9;color:#2e7d32;} /* 实施效果-绿 */
 
 /* 新增：板块条块规划组件 (layout_domain_planner - 垂直撑满无下部空洞 + 五阶同色系明度递进) */
 .planner-list{flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:12px;margin-bottom:4px;}
@@ -162,7 +181,7 @@ def emu_to_px(x,y,cx,cy):
 .hdr-exec .he-num{font-family:Arial,sans-serif;font-weight:800;color:#1F497D;}
 .hdr-exec .he-brand{font-family:Arial,sans-serif;font-size:13px;font-weight:700;color:#7a8a9e;letter-spacing:1.5px;}
 
-/* 新增：双层标题之「一句话战果副标题 + PM元数据栏」 (Sub-headline & Meta Strip) */
+/* 新增：双层标题之「一句话成果副标题 + PM元数据栏」 (Sub-headline & Meta Strip) */
 .sub-headline-wrap{margin-bottom:14px;flex-shrink:0;}
 .sub-headline-title{font-size:19px;font-weight:700;color:#1a2533;letter-spacing:0.3px;line-height:1.35;}
 .sub-headline-meta{font-size:11.5px;color:#666666;margin-top:4px;display:flex;align-items:center;gap:14px;}
@@ -295,70 +314,157 @@ python3 /Users/wujin/.workbuddy/skills/debrief-ppt-maker/scripts/convert_html.py
 
 ---
 
-## 避开流水账：高手级战役叙事法则 (Anti-Ledger Protocol)
+## 措辞平实化规范（Plain Wording Rules · 2026-12-07 用户定稿）
 
-述职不是“工作日记罗列”，而是证明“业务价值沉淀与组织影响力”。必须严格遵循以下五大战役叙事法则：
+> 述职语言须**平实、务实、可验证**，避免口号式、军事化修辞。数字与事实自带说服力，不需要形容词加码。生成任何标题、标签、副标题、KPI 卡与总览条文案前，先按此表过滤。**本规范优先级高于下方叙事法则中的示例话术。**
+
+### 一、禁用词 → 平实替换对照表
+
+| 禁用表述 | 平实替换 | 适用位置 |
+|---|---|---|
+| 核心战役攻坚 / 攻坚战役 / 硬仗 | 核心专项 | 目录模块标题、总览条 |
+| 主刀（主刀攻坚 / 主刀XX） | 牵头实施 / 落实 / 完成 | 角色标签、副标题、ht-tag |
+| 破局 / 破局XX | 解决 / 在窗口期内完成 | 卡片标题、讨论页 |
+| 收官 / 全量收官 / 专项收官 | 收尾 / 完成 | QFII、迁移、版本页标题与表格 |
+| 打法 / 攻坚战法 / 破局战法 | 方法 / 实施方案 | AI 页、目录 desc、卡片标题 |
+| 护航 / 保驾 | 核实 / 保障 | 卡片标题 |
+| 一屏定调 / 定调 | 总体概览 | 页眉 ht-tag |
+| 战果总览 / 一句话战果 | 工作总览 / 一句话成果 | 目录页眉、副标题 |
+| 「0 中断 · 0 投诉 · 0 误差」 | 「无中断 · 无投诉 · 无误差」 | SCQA 收口、takeaway |
+| 痛点卡点（标签） | 问题难点 | `.tag-s` |
+| 终局价值（标签） | 实施效果 | `.tag-r` |
+| 消防员/领航员 等职业比喻 | 从被动催问进度转向看板前置暴露风险 | 副标题、正文 |
+
+### 二、标准个人角色标签（定稿）
+
+`牵头统筹` / `牵头实施` / `牵头主责` / `负责实施` —— 禁用「主刀攻坚」「主刀XX」。
+
+### 三、SCQA 标签定稿
+
+`.tag-s`=**问题难点**（红）｜`.tag-a`=**实施方法**（蓝）｜`.tag-r`=**实施效果**（绿）。
+
+### 四、定稿自查
+
+交付前全文 `grep` 检查 `战役|攻坚|主刀|破局|收官|护航|打法|战果|一屏定调|终局|痛点卡点` → 应为 0 处（HTML 注释同步清理）。注意 pypdf 抽取 PDF 文本时字形会映射为部首形（心→⼼、金→⾦），按原字检索会误判未替换，须用部首形复核。
+
+---
+
+## 避开流水账：高手级叙事法则 (Anti-Ledger Protocol)
+
+述职不是“工作日记罗列”，而是证明“业务价值沉淀与组织影响力”。必须严格遵循以下五大叙事法则，**且全篇措辞同时遵循上方「措辞平实化规范」**：
 
 ### 法则一：结论先行与双模标题体系（Headline & Sub-headline Rule）
 - ❌ **禁止使用空泛模块标题或冗长带冒号的单行标题**：如“核心业务专项一”、“系统优化”，或把长串副标题硬塞进同一个 `<h2>` 导致折行拥挤。
 - ✅ **支持两种标准标题模式（按单页信息密度择一使用）**：
-  1. **精简标题模式（2026Q3 个人述职定稿）**：`stitle h2` 与卡片标题保持极简短语（如 `集中交易去历史查询`、`产品经理个人驾驶舱`），不带冒号副标题，战果/判断句下沉到正文 `stat-box`、SCQA 卡片与 `list-item`。
+  1. **精简标题模式（2026Q3 个人述职定稿）**：`stitle h2` 与卡片标题保持极简短语（如 `集中交易去历史查询`、`产品经理个人驾驶舱`），不带冒号副标题，成果/判断句下沉到正文 `stat-box`、SCQA 卡片与 `list-item`。
   2. **高管双层标题模式（部门/专项述职推荐）**：
      - **一级页眉（`.hdr-exec`）**：左上角 `02  深图一体化投资管理平台`（序号 + 精简模块名），右上角 `GUOTAIHAITONG`，底部分割线左端带 72px 加粗深蓝装饰锚点；
-     - **二级战果副标题（`.sub-headline-title`）**：页眉正下方首行用 19px 黑体直接抛出一句话核心战果（如 `项目三季度完成116项需求，同步推进四大能力建设` 或 `商品期货期权累计成交130亿元，债券做市日均5亿元、环比+100%`）；
+     - **二级成果副标题（`.sub-headline-title`）**：页眉正下方首行用 19px 黑体直接抛出一句话核心成果（如 `项目三季度完成116项需求，同步推进四大能力建设` 或 `商品期货期权累计成交130亿元，债券做市日均5亿元、环比+100%`）；
      - **三级 PM 元数据栏（`.sub-headline-meta`）**：紧跟一行浅灰小字锚定统计边界与总目标（如 `截至时间：2026/9/30  |  年度目标实现：80%`）。
 
-### 法则二：高管战果总览条（Executive Summary Strip）
-- 在 S2 目录页顶部，必须设置一条深蓝渐变色高管战果横幅（`.exec-summary-bar`）。
-- 提炼 4 个金黄大字核心指标锚点（如 `4大核心攻坚战役`、`75项需求平稳推进`、`近100%核心下游适配`、`约28倍 AI追溯提速`），在汇报第 2 页的前 15 秒内直接定调。**锚点数字必须可回溯到源文档，且“100%”仅当全集事实成立时可用（否则用“近100%”）；需求总量含在途时写“平稳推进/闭环管理”，禁止写“全流程上线”。**
+### 法则二：高管工作总览条（Executive Summary Strip）
+- 在 S2 目录页顶部，必须设置一条深蓝渐变色高管总览横幅（`.exec-summary-bar`）。
+- 提炼 4 个金黄大字核心指标锚点（如 `4大核心专项`、`75项需求平稳推进`、`近100%核心下游适配`、`约28倍 AI追溯提速`），在汇报第 2 页的前 15 秒内直接定调。**锚点数字必须可回溯到源文档，且“100%”仅当全集事实成立时可用（否则用“近100%”）；需求总量含在途时写“平稳推进/闭环管理”，禁止写“全流程上线”。**
 
-### 法则三：SCQA 战役模型拆解（SCQA Battle Card）
+### 法则三：SCQA 模型拆解（SCQA Card）
 - 专项严禁平铺需求清单，必须使用 SCQA 结构卡片（`.scqa-box`）：
-  - **痛点卡点（红标 `.tag-s`）**：老系统负荷冗余、多系统耦合严重、信创受阻等关键阻碍；
-  - **攻坚战法（蓝标 `.tag-a`）**：主刀解耦、统一收口清算侧、双链路拉齐、三方协同机制；
-  - **终局价值（绿标 `.tag-r`）**：突出金融级免死金牌——**“业务 0 中断 · 客户 0 投诉 · 数据 0 误差”**。
+  - **问题难点（红标 `.tag-s`）**：老系统负荷冗余、多系统耦合严重、信创受阻等关键阻碍；
+  - **实施方法（蓝标 `.tag-a`）**：统一收口清算侧、双链路拉齐、三方协同机制；
+  - **实施效果（绿标 `.tag-r`）**：**“业务无中断 · 客户无投诉 · 数据无误差”**等可验证结果。
 
 ### 法则四：管理与生产力范式跃迁（Paradigm Shift）
-- **驾驶舱叙事**：突出认知对比——从“催人问进度的消防员”升级为“看板等风险的领航员”（提前 2~3 周暴露风险）。
+- **驾驶舱叙事**：突出认知对比——**从被动催问进度转向看板前置暴露风险**（提前 2~3 周）；禁用「消防员/领航员」等职业比喻。
 - **AI 生产力叙事**：不谈个人小账，谈**“工程质量红线制度化”**（如链接门禁、双检护栏、状态感知幂等）与端到端自动化流水线，证明个人经验已沉淀为团队基础设施。
 
 ### 法则五：指标对比与归因（Attribution & Multiplier）
 - 突出倍率反差（如：`85s ➔ 3s（提速约 28 倍）`、`冷加载 58s ➔ 22s（降幅约62%）`、`旧历史库 8.8T ➔ 1.8T（-79.5%）日均压降 70%+`、`手工轮次 -60%`）。**倍率必须验算：提速倍数 = 旧值 ÷ 新值（85÷3≈28），降幅 =（旧−新）÷旧（58→22 降幅 62.07%，写“约62%”而非63%），严禁凭直觉夸大（如把 85s→3s 写成“100 倍+”），否则评审一算即穿帮。**
 - 效能度量指标必须给出根本归因（架构解耦减少返工 + 驾驶舱前置暴露 + AI流水线消除损耗）。
 
+### 核心专项「少字多图」规范（2026-12-09 用户定稿 · ① 模块 P03~P06 强制）
+
+> 用户反馈：核心专项文字太多，能用图表示的一律用图、少用文字。**每个专项页正文区禁用大段 `list-item` 堆砌**，改用下方 5 类纯 CSS 图示组件组合。已落地 Q4 四页，可复用资产已固化到 SKILL（见下方「复用资产」）。
+
+**通用结构（每页两栏 viz-grid）**
+- 顶部保留：页眉 + 一句话成果副标题（`sub-headline-title`）+ 3浅1深 KPI 顶栏（`kpi-3l1d-grid`）——数字锚点不动。
+- 正文区：`<div class="viz-grid">` 两栏，左栏主实施/链路、右栏（`viz-card dark` 左边框 #1F497D）主协同/治理/效果。
+- 每栏骨架：`h4`（badge+精简标题）→ `viz-sec` 小标题 → 图示组件 → `viz-chips` 关键词 → `viz-concl` 结论条（`margin-top` 不设 auto，靠 `viz-card` 的 `justify-content:space-around` 均匀铺开，避免下半部空洞）。
+- CSS 组件统一追加在第二个 `</style>` 前，标记 `/* VIZ-COMPONENTS · 核心专项少字多图 */`，幂等注入。
+
+**复用资产（2026-12-09 固化，后续季度直接套用）**
+- `references/viz_components.css`：5 类组件的最终 CSS（含 `space-around` 均匀分布、结论条不设 `margin-top:auto` 的定稿间距）。由脚本幂等注入到第二个 `</style>` 前。
+- `references/viz_samples/*.html`：Q4 四页的 viz-grid 实战片段（p03 保证金 / p04 两融货基与大宗还款 / p05 QFII / p06 Y核心数据迁移），**仅作结构参考**，数字/措辞必须按当季源 md 重写。
+- `scripts/viz_helper.py`：注入 + 替换工具。① 只注入 CSS：`python viz_helper.py --html <述职.html> --css-only`；② 替换某页正文：`--slide 3 --body-file p03.html`（`--slide` 与 `--body-file` 顺序一一对应，可多次传）；③ 先 `--dry-run` 验证页边界再落版。首次改动自动备份 `*.bak.viz`。页定位依赖 `<!-- ==== SLIDE n: ==== -->` 注释与页脚条 `<div style="background: #EEF4FB;`，换母版时先 dry-run 确认。
+
+**5 类图示组件（按内容选型，每页组合 2~4 类）**
+
+| 组件 class | 适用内容 | Q4 示例 |
+|---|---|---|
+| `.viz-flow` + `.viz-node`(.hi/.ok/.warn) + `.viz-arw` | 链路、优先级、因果传递、系统流转 | 保证金取值优先级（个性化−1→证券级→公司兜底 0.8）；低延时→集中交易→集中清算 |
+| `.viz-tl` + `.viz-tls` + `.viz-dot`(.done/.run/.next) | 时间轴、分期梯队、里程碑 | 保证金一周窗口 11/22→11/30；QFII 一期~个微六节点；货基六批次 |
+| `.viz-bars` + `.viz-br/.viz-bl/.viz-bt/.viz-bf(.soft/.mist)/.viz-bv` | 分布、占比、多分类数量对比 | 三条主线 6/3/3；四系统 9/3/1/1 |
+| `.viz-mat` + `.viz-mc` | 并列清单（6 项内）、能力矩阵 | 六类迁移数据；五位一体台账 6 格 |
+| `.viz-chips` + `.viz-chip`(.hot/.ok/.gold) | 关键词、口径、难点标签 | 6 系统名、N12(8) 口径、实施效果 |
+
+**铁律**
+1. **数字只减不增、口径不变**：图示里的数字必须与源 md / KPI 卡同源；分布条分段之和 = 总数（如四系统 9+3+1+1=14 对应 **14 Story**，不可误标为 10 需求——Q4 曾踩此坑并已修正）。
+2. **文字下沉为关键词**：原 `list-item` 的长句拆成 `viz-node .vs` 短标签或 `viz-chip`，单组件文字 ≤ 两行；结论/效果统一收进 `viz-concl`。
+3. **配色遵循对比度规范**：深蓝节点 `.hi` 内数字用 `#ffe082` 金、说明用半透明白；浅底 `.ok` 用 `#2e7d32`、`.warn` 用 `#b26a00`；分布条红字 `#D9232E` 仅用于数值。
+4. **措辞平实化**：图示标签同样过「禁用词对照表」，用"收口/完成/实施效果"而非"攻坚/收官/战果"。
+5. **校验**：重导 PDF 后逐页目视无溢出/重叠，正文区 0 处大段 `list-item`（页面底部的实施节奏横条可保留）。
+6. **新增专项页取数（2026-12-09 Q4 去历史查询专项实证）**：新专项的史诗数字用 `epic-statistics` 实取（`$PY ~/.workbuddy/skills/epic-statistics/scripts/epic_stats.py <史诗编号> --json`，约 45s），KPI 顶栏取「需求数量 / 记录数量(Story) / 涉及系统数量」；**状态里的「终止」是记录层历史状态、不等同于专项取消**——用户确认该史诗本季全部收尾时，深蓝卡写"全部收尾 ✅"、脚注注明口径，不写"在途/未完成"。分布条取系统分布 top5，其余合并；矩阵取 Q3 沉淀的表级适配数据（需与 md 同源）。插入新页务必联动：目录① pills +1 与标题区间顺延、后续页脚 `NN/总页数` 与 `ht-num` 全 +1、压轴讨论页 logo-box 章节号单独 +1。
+7. **史诗数字必须 kjpt 交叉复核后再上版（2026-12-09 PG202204-0259 漏统计实证）**：大宽表会漏需求——PG202204-0259 宽表仅 10 需求 / 14 Story / 4 系统，kjpt 实有 12 需求（漏 2 条信管系统需求 R2607300056/R2607300060），修正后为 **12/16/5**、系统分布补"信用业务管理 2"。**任何史诗上版前，用 `mcp__kjptai__query_requirement`（`searchKey`= epic 标题关键词如"Y核心系统内切"或 `epicIds`）核对需求清单，与宽表取并集**，差异逐条查 `demandId` 确认史诗归属/系统。改动某一个史诗数字时，务必全篇联动：该专项页 KPI 顶栏/标题/takeaway/分布条/芯片/口径条 + 目录页史诗合计 KPI（如 34/62→36/64）+ 难点讨论页系统数 + md 概述/速览表/专项章/看板表/明细/归因/规划/挑战 所有提及处，改完 grep 旧数字确认 0 残留。
+
+### 非专项页「减字增图」扩展规范（2026-12-12 用户定稿 · ②/③/④ 模块适用）
+
+> 继核心专项实现少字多图后，②/③/④ 模块同样遵循"能用图表示不用表格/长句、文字只留关键结论"的原则，提升全篇视觉吸引力：
+
+1. **需求指标看板页（② 模块）**：采用**双图并排**（`grid-template-columns: 1fr 1.4fr`）——左栏放「全年受理需求趋势（Q1–Q4）」柱状图（进行时季度用红色虚线边框标示），右栏放「当季版本排期交付分布」柱状图；底部口径说明压缩为 1 行，删去柱状图下方重复数字脚注。
+2. **版本集成发布页（② 模块）**：右侧「与上季同口径对比」**禁用纯文字表格**，改用**上季 vs 本季双向对比条形图 + 变化幅度胶囊**（版本数 / 发版次数 / 单版平均次数），结论收口为 1 句前置管控要点。
+3. **AI 技能与知识治理页（③ 模块）**：提效模块配**横向耗时对比条**（如传统手工长条 vs AI 流水线短条）+ 4 步方法芯片；底部知识治理卡片用**双栏结构**（左：一级分类芯片；右：分季入库三阶段流程链），避免纯文本留白。
+4. **后续工作规划页（④ 模块 · 五阶递进蓝）**：右侧 5 个虚线框**禁用 `1) ... 2) ...` 长句堆砌**，按内容选型为微图表与角色卡片：
+   - 专项上线类 → 3 节点迷你流程链（`.viz-flow`）；
+   - 分支收口/续跑类 → 主干收口 vs 续跑双栏卡；
+   - 规模盘点/迁移类 → **横向堆叠占比条**（盘点结构分布 + 接管状态分布）；
+   - 团队推广/驾驶舱类 → 产品 / 开发 / 测试 **三角色视图卡片** + 绩效导向高亮卡。
+5. **核心专项防重复精简**：① 模块底部总结横条仅提炼交付节奏与核心结论，不逐字重复上方时间轴/流程图已有节点；驾驶舱页同步保持与系统实际一致的 Tab 数（如 `8 Tab`，含缺陷明细面板）。
+
 ---
 
 ## 标准页面清单与精选版式库
 
-述职演示文稿标准为 10~11 页高光体系，支持按内容灵活组合（2026Q3 实战版为 13 页，目录「02 模块」含需求指标 + 版本集成发布双页）：
+四大模块固定顺序：**① 核心专项 → ② 需求指标与交付实证 → ③ 数字化与效能治理 → ④ 后续规划与难点讨论**（2026-12-08 用户定稿，见文首「内容展开顺序规范」）。标准为 10~14 页高光体系，支持按内容灵活组合（Q3 实战 13 页；Q4 实战 14 页——2026-12-09 先删除与前四页重复的史诗量化看板页、再补入「集中交易去历史查询专项」页，核心专项扩为 5 个）。
 
-| 页 | 类型 | 推荐版式 | 叙事重点 |
-|----|------|---------|---------|
-| S1 | 封面 | 原版封面 | `tpl_image4.png` + 极简大标题 + 汇报人/部门/日期（**不加定调副标题**） |
-| S2 | 目录与战果 | **极简目录 + 战果总览条 (`agenda-clean-grid`)** | 顶部 4 大核心战果指标 + 中部四大模块极简章节导航（不提前剧透长段正文，避免二次阅读疲劳） |
-| S3 | 核心专项①（全景交付） | **`layout_3light_1dark_matrix` / SCQA 卡** | **3浅1深非对称KPI顶栏（红字高亮+深蓝目标卡）+ 四大能力建设 2×2 虚线矩阵卡** |
-| S4 | 核心专项②（业务战果） | **`layout_dual_hero` / 左右双专项卡** | **一深一浅双英雄数据卡 + 环比增长红胶囊 + 底部星标关键里程碑** |
-| S5 | 数字化实践 | **管理范式跃迁三栏卡** | 冷加载 -62% + 过去vs现在对比 + 3 级穿透 |
-| S6 | AI 生产力 | **`layout_ai_bar_chart` / 流水线双栏** | **上半部「技术架构+业务场景」双智能体卡 + 下半部原生CSS柱状图（规模+同比增幅）** |
-| S7 | 本季度需求指标看板 | **数据看板与机制归因** | 75 项需求平稳流动 + 流动效率 + 根本归因（页面标题 2026-11-11 定稿）；**由 `build_quarter_pages.py --quarter` 按季度配置自动生成** |
-| **S8 (新增)** | **版本集成发布情况** | **4 KPI + 月度双系列柱状图 + 系统分布 + 月度明细卡 + 口径脚注** | 与 S7 同属目录「02 模块」；数据取全连接文档中心《各系统发版汇总》在线文档，规则见下方专章（2026-11-11 新增）；**与 S7 同由一条命令生成** |
-| **S9 (战略)** | **后续工作规划** | **`layout_domain_planner` (五阶递进蓝)** | **实战还原：五阶同色系渐变模块色卡 + 虚线编号战役路线图** |
-| **S10 (压轴讨论)** | **难点创新点讨论** | **`layout_discuss_qa`（置于后续工作规划之后）** | **实战还原：左「难点1/2」（蓝字标题+1/2分点）+ 右「建议」（向团队/领导提建设性方案，自然衔接Q&A）** |
-| S11 | 结语 | 原版结语 | `tpl_image4.png` + 感谢聆听居中 |
+> 表中"S 编号"为**模块内版式速查编号**；自动化脚本 `quarter_config.json` 的 `kpi_page=7` / `release_page=8` 落位已符合新顺序（指标在前、数字化顺延其后），无需调整。
+
+| 模块 | 页 | 类型 | 推荐版式 | 叙事重点 |
+|------|----|------|---------|---------|
+| — | S1 | 封面 | 原版封面 | `tpl_image4.png` + 极简大标题 + 汇报人/部门/日期（**不加定调副标题**） |
+| — | S2 | 目录与总览 | **极简目录 + 工作总览条 (`agenda-clean-grid`)** | 顶部 4 大核心指标 + 中部四大模块极简章节导航（不提前剧透长段正文，避免二次阅读疲劳） |
+| ① 核心专项 | S3 | 核心专项①（全景交付） | **`layout_3light_1dark_matrix` KPI 顶栏 + 图示正文（viz-grid）** | **3浅1深非对称KPI顶栏（红字高亮+深蓝目标卡）+ 正文改用流程链/时间轴/矩阵图示（少字多图，见「核心专项少字多图规范」）** |
+| ① 核心专项 | S4 | 核心专项②（业务成果） | **`layout_dual_hero` KPI 顶栏 + 图示正文（viz-grid）** | **一深一浅双数据卡 + 正文改用分布条/流程链/芯片图示（少字多图，见「核心专项少字多图规范」）** |
+| ① 核心专项 | S4b | **核心专项③~⑤**（数量按当季实际） | **`layout_3light_1dark_matrix` / `layout_dual_hero` KPI 顶栏 + viz-grid 图示正文** | **每个专项 1 页，版式同上；2026-12-09 Q4 扩为 5 个专项（保证金 / 两融还款 / QFII / 去历史查询 / Y内切）。新增专项页后：目录①模块 pills +1、标题区间 P03~P0N 顺延、后续所有页脚与章节号 +1、全篇总页数 +1** |
+| ② 需求指标与交付实证 | S7 | 本季度需求指标看板 | **数据看板与机制归因** | 需求平稳流动 + 流动效率 + 根本归因（页面标题 2026-11-11 定稿）；**由 `build_quarter_pages.py --quarter` 按季度配置自动生成** |
+| ② 需求指标与交付实证 | **S8 (新增)** | **版本集成发布情况** | **4 KPI + 月度双系列柱状图 + 系统分布 + 月度明细卡 + 口径脚注** | 与 S7 同属目录「需求指标与交付实证」模块；数据取全连接文档中心《各系统发版汇总》在线文档，规则见下方专章（2026-11-11 新增）；**与 S7 同由一条命令生成** |
+| ② 需求指标与交付实证 | S8b | **核心史诗量化看板**（可选，默认省略） | 总览表 + 系统分布 + 明细 + 数据解读 + 口径边界 | 大宽表 `epic-statistics` 实取，紧接版本发布之后；**2026-12-09 用户定稿：当史诗数字已在前面专项页 KPI 顶栏/图示中出现时视为重复、默认省略此页**（Q4 即因此删除）。仅当史诗维度有独立增量洞察（如跨专项对比、资源分布）才保留 |
+| ③ 数字化与效能治理 | S5 | 数字化实践（个人驾驶舱） | **管理范式跃迁三栏卡** | 冷加载 -62% + 过去vs现在对比 + 3 级穿透 |
+| ③ 数字化与效能治理 | S6 | AI 生产力 | **`layout_ai_bar_chart` / 流水线双栏** | **上半部「技术架构+业务场景」双智能体卡 + 下半部原生CSS柱状图（规模+同比增幅）** |
+| ④ 后续规划与难点讨论 | **S9 (战略)** | **后续工作规划** | **`layout_domain_planner` (五阶递进蓝)** | **实战还原：五阶同色系渐变模块色卡 + 虚线编号推进路线图** |
+| ④ 后续规划与难点讨论 | **S10 (压轴讨论)** | **难点创新点讨论** | **`layout_discuss_qa`（置于后续工作规划之后）** | **实战还原：左「难点1/2」（蓝字标题+1/2分点）+ 右「建议」（向团队/领导提建设性方案，自然衔接Q&A）** |
+| — | S12 | 结语 | 原版结语 | `tpl_image4.png` + 感谢聆听居中 |
 
 ### 高级版式 HTML 骨架速查
 
-#### 1. 高管战果总览条 (`exec-summary-bar`)
+#### 1. 高管工作总览条 (`exec-summary-bar`)
 ```html
 <div class="exec-summary-bar">
   <div class="exec-item">
     <div class="ei-val">3 大</div>
-    <div class="ei-text"><b>核心攻坚战役</b><br>去历史查询 / 两融流转 / Y内切</div>
+    <div class="ei-text"><b>核心专项</b><br>去历史查询 / 两融流转 / Y内切</div>
   </div>
   <div class="exec-divider"></div>
   <div class="exec-item">
     <div class="ei-val">73 项</div>
-    <div class="ei-text"><b>需求平稳推进</b><br>全流程闭环管理，业务 0 中断</div>
+    <div class="ei-text"><b>需求平稳推进</b><br>全流程闭环管理，业务无中断</div>
   </div>
   <div class="exec-divider"></div>
   <div class="exec-item">
@@ -373,15 +479,15 @@ python3 /Users/wujin/.workbuddy/skills/debrief-ppt-maker/scripts/convert_html.py
 </div>
 ```
 
-#### 2. SCQA 战役解构卡片 (`scqa-box`)
+#### 2. SCQA 解构卡片 (`scqa-box`)
 ```html
 <div class="scqa-box">
-  <span class="scqa-tag tag-s">痛点卡点</span>
+  <span class="scqa-tag tag-s">问题难点</span>
   <span style="font-size:11.5px; color:#c62828;">老系统日终负荷沉重，外围 16 系统耦合严重，信创改造动弹不得。</span>
 </div>
 <div class="scqa-box">
-  <span class="scqa-tag tag-r">终局价值</span>
-  <span style="font-size:11.5px; color:#2e7d32;"><b>业务 0 中断 · 客户 0 投诉 · 数据 0 误差</b>，扫清信创切换核心路障。</span>
+  <span class="scqa-tag tag-r">实施效果</span>
+  <span style="font-size:11.5px; color:#2e7d32;"><b>业务无中断 · 客户无投诉 · 数据无误差</b>，为信创切换清除主要障碍。</span>
 </div>
 ```
 
@@ -402,11 +508,11 @@ python3 /Users/wujin/.workbuddy/skills/debrief-ppt-maker/scripts/convert_html.py
 </div>
 ```
 
-#### 4. 难点攻坚与对策对照 (`layout_challenge_solution`)
+#### 4. 难点与对策对照 (`layout_challenge_solution`)
 ```html
 <div class="stitle-banner">
   <div class="badge-num">08</div>
-  <h2>重点难点攻坚与创新反思</h2>
+  <h2>重点难点与改进反思</h2>
 </div>
 <div class="cs-container">
   <div class="cs-row">
@@ -639,16 +745,16 @@ python3 /Users/wujin/.workbuddy/skills/debrief-ppt-maker/scripts/convert_html.py
 
 以下要点为 Q3 述职对照核查整改后沉淀，**每次生成时直接执行**：
 
-1. **个人角色标签**：每页 `stitle .tag` 最前标注个人角色（`牵头统筹` / `主刀攻坚` / `牵头主责`），避免“全程叙述无主语”，让评审一眼看清个人贡献边界。
+1. **个人角色标签**：每页 `stitle .tag` 最前标注个人角色（`牵头统筹` / `牵头实施` / `牵头主责` / `负责实施`），避免“全程叙述无主语”，让评审一眼看清个人贡献边界。禁用「主刀攻坚」。
 2. **封面年月**：写**述职汇报发生月**（Q3 于 10 月初汇报写 `2026年10月`，Q2 于 7 月汇报写 `2026年7月`），与季度末月份解耦，避免与汇报时间不符。
 3. **净工入口径标注**：SIT/UAT 时长若为净工时，必须写“净工时”并指引含等待期口径所在页（如 S2 写“SIT 净工时 1.97 天（含等待期口径详见 P7）”）。
-4. **容量/资源战果上版**：`8.8T→1.8T（-79.5%）`、`日均压降 70%+` 这类“卸包袱”指标放在对应专项 stat-box/list-item，比纯表数更有杠杆感。
+4. **容量/资源成果上版**：`8.8T→1.8T（-79.5%）`、`日均压降 70%+` 这类“卸包袱”指标放在对应专项 stat-box/list-item，比纯表数更有说服力。
 5. **不可比基线不编数字**：上季若为定性汇报（无同口径效能数值），禁止编“较上季度提升 X%”；改用季内前后对比（如 Story 拆分 7 次→5 次 -29%、确认轮次 -60%+）。
 6. **结束页与模板完全一致**：结语页复刻《2026年第三季度工作述职汇报_xxx.pptx》模板最后一页——封面背景图（`tpl_image4.png`，cover-bg）+ 居中两行 `感谢聆听！` / `Thanks for listening！`（微软雅黑/苹方 36px 加粗白色，letter-spacing 3px/2px，两行 margin-top 4px；27pt=36px 为绝对单位等价，无需按画布等比放大）；**不加落款（部门—姓名）与承诺行**。flex 容器用 `left:53px; top:278px; width:1189px; height:130px; flex-direction:column; align-items:center; justify-content:center;` 使两行组中心与模板一致（页面 47.8% 处）。
 7. **需求总量口径**：总量含在途（如 75 = 15 提出 + 60 在途）时，exec-summary 写“平稳推进 · 全流程闭环管理”，**禁止“全流程上线”**。
 8. **技术前置单列**：需求数含技术前置/专项工具时明示（如 `20 个核心需求 + 1 项技术前置（独立撤单工具）`），防评审“这 21 个怎么只数出 20 个”的质疑。
 9. **不要陈列未实际使用的接口/数量指标**：“41 个 MCP 接口”这类数字听着大气但实际使用寥寥，评审追问即穿帮，**禁止上版**；改用真实消耗、有数据支撑的量（如 Story 拆分调用 7 次→5 次 -29%），保留能力命名（kjptai MCP 需求自动化）但不放虚高计数。
-10. **标题一律精简模式（正文页同样适用）**：h2 页面标题与卡片标题都不加「：副标题」（如 `集中交易去历史查询` 而不是 `集中交易去历史查询：卸负荷·清依赖·扫除信创核心路障`），标题末尾不留悬空冒号；战果数据下沉正文 stat-box / SCQA / list-item（2026Q3 定稿）。
+10. **标题一律精简模式（正文页同样适用）**：h2 页面标题与卡片标题都不加「：副标题」（如 `集中交易去历史查询` 而不是 `集中交易去历史查询：卸负荷·清依赖·扫除信创核心路障`），标题末尾不留悬空冒号；成果数据下沉正文 stat-box / SCQA / list-item（2026Q3 定稿）。
 
 ---
 
@@ -704,7 +810,45 @@ python3 /Users/wujin/.workbuddy/skills/debrief-ppt-maker/scripts/convert_html.py
 
 ---
 
+## 驾驶舱「受理需求」取数规范（2026-12-09 用户定稿 · 权威口径）
+
+> **受理数以个人驾驶舱 MyCockpit 为准，取代旧的「效能度量看板 11-11 快照 13」。** 用户 2026-12-09 明确：通过驾驶舱 `tab=accepted` 明细页统计本季度（下拉 Q4）与全年（下拉「全年」）。旧的 13 是 11-11 时点快照，按同一口径随时间增长到 26，不是算错而是数据过期。
+
+**页面与口径**
+- 明细页：`https://fintech.gtht.com.cn/kjpt/boostAiManage/MyCockpit?tab=accepted`
+- 下拉筛选：Q1 / Q2 / Q3 / Q4 / 全年（`select` 第一项，value 1~4；全年 = 无 quarter 参数）
+- 页面统计卡：受理需求（总数）、其中在途（非终态）、已完结
+- 口径原文：**本人受理（含共同受理）的全部需求，不区分需求状态；按需求受理时间 `receive_time` 统计，仅统计本年度数据**
+
+**API（可直接取数，无需逐页翻）**
+
+| 用途 | 端点 | 参数 |
+| --- | --- | --- |
+| 总览指标卡 | `GET /api/boost-ai-service/myCockpit/overview` | `staffId=125360` → `data.stats.accepted` |
+| 季度/全年明细 | `GET /api/boost-ai-service/myCockpit/accepted-demands` | `staffId=125360&year=2026[&quarter=1..4]`；**quarter 省略 / 0 = 全年**；`data.data` 为明细数组，长度即受理数 |
+
+- 认证：会话文件 `.fintech_session.json` 的 `origins[].localStorage[GTJA_TOKEN]` 作为请求头 `token`；`Referer` 填驾驶舱页面。
+- **一条命令统计全部**：`python ~/.workbuddy/skills/debrief-ppt-maker/scripts/fetch_accepted_count.py --year 2026 --quarter all`（脚本 `fetch_accepted_count.py` 遍历 Q1~Q4 + 全年，自动校验 Q1+Q2+Q3+Q4=全年；只查单季用 `--quarter 4`，全年用 `--quarter 0` 或省略）。
+
+**2026 实测（统计日期 2026-12-09，staff 125360）**
+
+| 口径 | 受理数 | 月份分布 |
+| --- | --- | --- |
+| Q1 | 75 | 1月9 + 2月16 + 3月50 |
+| Q2 | 78 | 4月28 + 5月21 + 6月29 |
+| Q3 | 78 | 7月34 + 8月25 + 9月19 |
+| **Q4（本季）** | **26** | **10月11 + 11月9 + 12月6** |
+| 全年 | 257 | 75+78+78+26，自洽 |
+
+**回填规则**：季度看板 KPI 卡的「本季度受理需求」用本季度下拉值（Q4=26），口径标注写「本人受理 · 10月11+11月9+12月6 · 统计日期 YYYY-MM-DD」；目录概述、总览 pill 的受理数同步；脚注数据来源写「个人驾驶舱 MyCockpit（accepted-demands?year=&quarter= 实测）」。Q4 为进行时，随月份推进数字会增长，季末终值再补一次。
+
+**坑**：① 总览卡 `accepted` 与季度明细 `quarter=4` 条数应一致（均 26），若不一致以明细为准并复查统计日期；② 该数与「版本排期交付 54」「驾驶舱在途 45」口径不同，不可混用或相加；③ 会话过期（页面跳登录页）须重新导出 storage_state，勿用 probe 脚本的宽表口径替代受理数。
+
+---
+
 ## 效能度量页（S7）取数字典 · kjptai MCP（2026-11-11 实测校准）
+
+> ⚠️ **受理数口径已升级**：本节下方「效能看板受理 13 / MCP 提交 11」表为 2026-11-11 历史快照，**受理数现以「驾驶舱受理需求取数规范」为准（Q4=26，12-09 实测）**。本节的「上线数（版本排期口径）」部分仍然有效。
 
 > **页面标题（2026-11-11 用户定稿）：`本季度需求指标看板`；禁用旧名「科技平台交付效能度量实证」。**
 > **图表产物**：`docs/本季度需求指标看板.svg`（16:9 矢量，可直接插入 PPT）+ 同名 `.html`（浏览器预览/打印）；生成脚本 `~/.workbuddy/skills/debrief-ppt-maker/scripts/gen_kpi_dashboard.py`（数据为 2026Q4 快照，换季度需同步更新脚本内数字）。固定版式：4 张 KPI 卡 + 版本排期柱状图 + 受理月份柱状图 + 状态分布参考条（标注不参与计数）+ 口径脚注。
@@ -728,7 +872,7 @@ python3 /Users/wujin/.workbuddy/skills/debrief-ppt-maker/scripts/convert_html.py
 
 ### 取数规则
 
-1. **受理总数**：以看板为准，MCP 仅交叉校验。`mineScope=accepted` = 主受理 OR 共同受理（一次查询即可）；`receiverNames`（主受理）与 `commonReceiverNames`（共同受理）互斥且并集相等，**同时传是 AND，禁止用于 OR 统计**；不用 mineScope 时须分两次查询按需求编号去重。
+1. **受理总数（2026-12-09 起以驾驶舱为准，见「驾驶舱受理需求取数规范」）**：`fetch_accepted_count.py --quarter <n>` 实测本季度受理数回填，旧的「效能看板 13 / MCP 提交 11」对照仅作历史回溯。`mineScope=accepted` = 主受理 OR 共同受理（一次查询即可）；`receiverNames`（主受理）与 `commonReceiverNames`（共同受理）互斥且并集相等，**同时传是 AND，禁止用于 OR 统计**；不用 mineScope 时须分两次查询按需求编号去重。
 2. **上线数（2026-11-11 用户最终口径）**：**只看「版本排期」字段，不看需求状态**；范围限定「我受理或共同受理」。`demandStatus` 仅作分布参考，**不参与计数/过滤**。
    - 数据源：交易结算核心系统需求集合大宽表（API `getSheetContent` 实时全量行；宽表为 Story 粒度）。
    - 字段：`storyPlanLineName` / `storyPlanLineDate`（版本排期名称 / 日期）、`demandReceiver`（受理人，主受理 + 共同受理逗号拼接）、`demandId`（去重键）。
@@ -736,7 +880,7 @@ python3 /Users/wujin/.workbuddy/skills/debrief-ppt-maker/scripts/convert_html.py
    - 若用户要求「字面只按字段、含占位」，则给出含占位数字（Q4 = 61），并在脚注说明含年末默认占位。默认主口径用排除占位的 54。
    - **禁用**：`demandStatus = 已上线`（用户明确不按状态筛）、`planProdLineDate`（计划生产排期，Q4 实测 99 条，口径不同）、`esDuedate*`（预计上线时间，虚高）、`actualDuedate*`（实际交付验收时间，字段覆盖率低，Q4 仅 16 条，严重低估）。
 3. **纯 MCP 复现看板受理数**：用 `query_requirement_flow` 逐条取需求对象 `receiveTime`，按季度区间过滤后按需求编号去重计数。
-4. **PPT 口径标注**：写明「数据来源：科技平台效能度量看板 / 需求集合大宽表；受理口径：最后一次需求受理时间，含主受理与共同受理；上线口径：版本排期日期落在本季度，按需求编号去重，不按需求状态筛选；截至 YYYY-MM-DD」。季度未完结时写「平稳推进」，禁止「全流程上线」。
+4. **PPT 口径标注**：写明「数据来源：个人驾驶舱 MyCockpit（accepted-demands 实测）/ 需求集合大宽表；受理口径：本人受理（含共同受理），按需求受理时间落在季度内；上线口径：版本排期日期落在本季度，按需求编号去重，不按需求状态筛选；统计日期 YYYY-MM-DD」。季度未完结时写「进行中 / 非终值」，禁止「全流程上线」。
 5. 不要上版 MCP 接口数量等虚高计数（见 Q3 优化要点 9）。
 
 **上线数实测（实时全量 13,072 行，截至 2026-11-11 09:20）**
@@ -750,6 +894,70 @@ python3 /Users/wujin/.workbuddy/skills/debrief-ppt-maker/scripts/convert_html.py
 Q4（排除占位）按版本排期分组（去重需求数）：`20261009` 16、`20261023` 15、`20261106` 12、`20261120` 10、其余 3 个小版本 3；分组求和 56，跨版本重复 2 个需求，去重后 **54**。含占位时另有 `BDNEW_3.0` 5、`ZCFC_2026` 2、`DK_V1.6` 1、`迭代65.0` 1，去重后 61。
 状态分布（仅供参考，不计数）：Q4 87 行中已上线 63 行，其余为 SIT 测试待排期 12 / SIT 生产测试待排期 4 / 待 SIT 生产测试 4 / 待开发集成 2 / 待 OA 审核 1 / Story 待处理 1；`20261120` 版本 10 个需求均未上线（版本日未到，Q4 为进行时数字）。
 **历史修正**：上一版误把「仅标准 8 位日期版本名」子集的 Q3 81/79 当成 Q3 全量；Q3 全量应为 **85**（不看状态）/ 81（已上线）。旧状态口径 41（Q4）与旧验收口径 16 交集 15。
+
+### 版本排期交付分布·实时统计脚本（2026-12-09 新增）
+
+> 用户要求把「版本排期交付分布」的本季度统计做成可复用能力。**脚本**：`~/.workbuddy/skills/debrief-ppt-maker/scripts/fetch_release_distribution.py`。
+
+**命令**
+```bash
+PY=/Users/wujin/.workbuddy/binaries/python/envs/default/bin/python
+S=~/.workbuddy/skills/debrief-ppt-maker/scripts
+$PY $S/fetch_release_distribution.py --quarter 2026Q4          # 本季度（本人受理）
+$PY $S/fetch_release_distribution.py --quarter 2026Q4 --all-owner   # 全量（不限受理人）
+$PY $S/fetch_release_distribution.py --year 2026               # 全年
+$PY $S/fetch_release_distribution.py --quarter 2026Q4 --out docs/   # 另存 JSON
+```
+复用 `probe_quarter_metrics.fetch_rows()` 拉宽表；会话缺失报明确错误。
+
+**统计口径（脚本已固化，与上表基线同源）**
+1. 受理人：`demandReceiver` 含本人（默认吴进）；`--all-owner` 取全量。
+2. 季度：`storyPlanLineDate` 落在季度首日~末日；`--year` 为全年 1/1~12/31。
+3. 占位：排除 `2099-xx-xx` 与年末 `12-31`（`--with-placeholder` 保留）。
+4. 分组：按 `storyPlanLineName`（版本排期名），每组按 `demandId` 去重；**分组输出按版本名内日期升序排列**（如 1009→1023→1106→1120→1123热补丁→1204，无日期者排末尾）。
+5. 汇总：输出各版本去重需求数 + 分组求和 + 跨版本重复需求数 + **全局去重=交付需求数**。
+
+**实测（2026-12-09，宽表 26,982 行）**：本人受理 Q4 = `20261120` 11、`20261023` 8、`20261106` 7、`20261204` 7、`20261009` 2、`20261123热补丁` 1，分组求和 **36**、去重 **36**；全量 Q4 分组求和 596、去重 472。
+
+> ⚠️ **与基线的关系（铁律）**：实时口径 36 ≠ 11-11 历史基线 54。原因是 `storyPlanLineDate` 为动态字段——宽表从 11-11 的 1.3 万行涨到 2.7 万行，期间大量需求排期被移出 Q4，版本集合也变了（新增 `20261204`/热补丁）。**两者都是正确的，只是快照时点不同**。**2026-12-09 用户已拍板：PPT 与源 md 改用实时口径（36/6 版），旧基线 54/7 版废弃**；宽表后续仍会变，每季度据下方「一键实时生成」重取。
+
+### 看板页一键实时生成规范（2026-12-09 用户定稿）
+
+> 用户要求：看板页统计及优化沉淀到 SKILL，后续据此实时生成该季度的实时数据。**权威脚本**：`~/.workbuddy/skills/debrief-ppt-maker/scripts/gen_kpi_live.py`。它把两个权威源（驾驶舱受理数 + 宽表版本分布）合到一条命令，输出数据快照 + 可直接落版的看板页 HTML 片段。
+
+**命令**
+```bash
+PY=/Users/wujin/.workbuddy/binaries/python/envs/default/bin/python
+S=~/.workbuddy/skills/debrief-ppt-maker/scripts
+# 1) 拉实时数 + 出快照 JSON + 出 HTML 片段（不落版，先核对）
+$PY $S/gen_kpi_live.py --quarter 2026Q4 --out "{PPT工作区}/docs"
+# 2) 核对无误后落版（替换 PPT 看板页，自动备份为 *.bak.kpilive）
+$PY $S/gen_kpi_live.py --quarter 2026Q4 --out "{PPT工作区}/docs" \
+    --apply "{PPT工作区}/2026年四季度个人工作总结_吴进.html"
+# 3) 重导 PDF
+$PY $S/convert_html.py "{PPT工作区}/2026年四季度个人工作总结_吴进.html"
+```
+
+**取数口径（脚本已固化）**
+- 受理数 → `fetch_accepted_count.py`：本季 `accepted-demands?quarter=q` 明细条数；全年不带 quarter；四季和=全年自动校验。
+- 版本交付 → `fetch_release_distribution.py`：`demandReceiver` 含本人 → `storyPlanLineDate` 落季度 → 排除 2099/12-31 占位 → 按版本名分组、`demandId` 去重；交付数=全局去重，覆盖版本数=分组数。
+- 看板页 4 卡固定映射：**本季受理 / 版本排期交付 / 覆盖版本数 / 全年受理**；最高柱 150px。
+
+**看板页展示铁律（2026-12-09 用户定稿，两条均不可违反）**
+1. **版本排期一律按日期升序**：柱状图与图注的版本必须按版本名内排期日期升序排列（如 `1009→1023→1106→1120→1123热补丁→1204`），**全量展示，不按数量降序、不合并「其余 N 版」**。实现落点：`fetch_release_distribution.compute()` 的 `groups` 按正则 `20\d{6}` 提取日期升序（无日期排末尾）；`gen_kpi_live.render_fragment()` 柱状图 `bars_data` 全量直出，不再取前 5 + 合并。
+2. **页面不展示「含占位 N」**：卡片注脚与口径脚注**均不出现**「含占位 N」字样——占位仅作后台排除规则；`release_with_placeholder` 只保留在快照 JSON / `quarter_config.json` 供复核，不上版。
+
+**落版锚点（关键）**：目标 HTML 看板页须包在一对注释内——
+```html
+<!-- KPI_LIVE:START -->
+<div class="q3kpi-wrap"> … </div>
+<!-- KPI_LIVE:END -->
+```
+`--apply` 只替换两锚点之间内容，不动其它页；无锚点则报错退出、不破坏文件。新季度若从零生成，先在看板页 `q3kpi-wrap` 前后加这对锚点再用 `--apply`。片段自带 `grid-template-columns:1fr` 单栏（状态构成已删，只留版本分布）。
+
+**产物**：`docs/kpi_live_<季度>.json`（快照，含口径/时点/校验）、`docs/kpi_live_<季度>.html`（看板页片段）。
+
+**季度刷新 SOP**：① 跑命令 1 → ② 核对快照（受理四季和、版本分组和=去重数）→ ③ 跑命令 2 落版 → ④ 跑命令 3 出 PDF → ⑤ 目视第 7 页无溢出 → ⑥ 同步源 md 第五章指标表/分布表 + `quarter_config.json → quarters.<季度>.kpi`（release_total / release_with_placeholder / release_version_count / release_groups）。**禁止用估算值；只在用户确认实时口径后落版。**
 
 ---
 
@@ -766,18 +974,18 @@ Q4（排除占位）按版本排期分组（去重需求数）：`20261009` 16�
 
 ## 版本集成发布情况（S8）· 与需求指标看板同属「02 模块」（2026-11-11 新增）
 
-> **页面定位**：紧接 S7「本季度需求指标看板」之后，统计本季度版本集成发布情况，图表化呈现。**两页共同纳入目录第 02 模块**，形成「需求流动 → 集成发布」的交付闭环叙事。
+> **页面定位**：紧接 S7「本季度需求指标看板」之后，统计本季度版本集成发布情况，图表化呈现。**两页共同纳入目录第 02 模块「需求指标与交付实证」**，形成「需求流动 → 集成发布 → 史诗实证」的交付闭环叙事，整体排在①核心专项之后、③数字化与效能治理之前（2026-12-08 顺序定稿）。
 
 ### 一、目录与页码重组规则
 
 | 项 | 规则 |
 | --- | --- |
-| 02 模块标题 | `需求指标与版本集成发布（P07 ~ P08）` |
-| 02 模块导航 pill | `06 本季度需求指标看板`、`07 版本集成发布情况`，另加 1 条指标 pill（如 `受理 75 · 排期 85 · 发版 27 次`） |
-| 02 模块 desc | 同时写明需求指标与版本发布两个维度（如 `受理 75 项、版本排期交付 85 项；Q3 负责 10 个版本、27 次发版，已登记 0 起发版问题`） |
-| 03 / 04 模块 | 页码区间顺延：`P08~P09 → P09~P10`、`P10~P11 → P11~P12`，模块内 pill 章节号 07→08、08→09、09→10、10→11 |
+| 02 模块标题 | `需求指标与交付实证（P07 ~ P08）`（**2026-12-09 定稿**：史诗看板页已删、全篇 13 页；旧名「需求指标与版本集成发布」及 `P07~P09/P11` 区间均已废弃） |
+| 02 模块导航 pill | `本季度需求指标看板`、`版本集成发布情况` 两项（**2026-12-09 起不再列「核心史诗量化看板」**，该页已删；另加 1 条指标 pill） |
+| 02 模块 desc | 写明需求指标与版本发布两个维度（如 `受理 26 项、版本排期交付、本季发版 15 次，交付口径经大宽表实取核验`）；**不再写史诗看板维度**（2026-12-09 定稿） |
+| 03 / 04 模块 | ③ 数字化与效能治理、④ 后续规划与难点讨论排在 02 之后，页码区间顺延；模块内 pill 章节号随文档顺序连续重排。**脚本落位已符合新顺序（指标 P07/P08 → 数字化 P09/P10），`layout` 锚点无需调整** |
 | 全篇页码 | 页脚 `x / 12` 按文档顺序重排为 `x / 13`（封面/结语无页脚）；`ht-num` 顺延 01~10；**压轴讨论页序号在 `.logo-box` 内（非 `ht-num`），须单独 10→11** |
-| 新页页眉 | `ht-num=07`、`ht=版本集成发布情况`、`ht-tag=02 模块 · 集成发布实证` |
+| 新页页眉 | `ht-num=07`、`ht=版本集成发布情况`、`ht-tag=02 模块 · 交付实证`（2026-12-08 起） |
 
 ### 二、数据源与下载方式
 
@@ -881,8 +1089,14 @@ $PY $S/build_quarter_pages.py --quarter 2026Q4 --refresh        # 换季度：�
 | `gen_release_dashboard.py` | 参数化 S8：读 Excel → SVG / 预览 HTML / `release_slide_inner_<tag>.html` / `release_stats_<tag>.json` |
 | `insert_quarter_pages.py` | 从母版一次性替换 P7 + 插入 P8 + 目录 02 模块改写 + 页码/章节号重排 |
 | `probe_quarter_metrics.py` | 实时宽表口径探测，输出对照 JSON（不写配置） |
+| `fetch_accepted_count.py` | **驾驶舱「受理需求」取数**（权威口径）：`--year 2026 --quarter 4` 查单季、`--quarter 0` 全年、`--quarter all` 遍历 Q1~Q4+全年并自校验；输出受理数/月份/状态分布 |
+| `fetch_release_distribution.py` | **版本排期交付分布·实时统计**：`--quarter 2026Q4` 本季度按版本分组去重需求数（分组求和/跨版本重复/全局去重）；`--all-owner` 全量、`--year 2026` 全年、`--with-placeholder` 含占位；输出不自动覆盖基线 |
+| `gen_kpi_live.py` | **看板页一键实时生成（权威）**：`--quarter 2026Q4` 融合驾驶舱受理数 + 宽表版本分布 → 出快照 JSON + 看板页 HTML 片段；`--out docs/` 写产物、`--apply <html>` 按 `KPI_LIVE` 锚点落版并自动备份；后续每季据此刷新，详见「看板页一键实时生成规范」 |
+| `viz_helper.py` | **核心专项少字多图**：把 `references/viz_components.css` 幂等注入述职 HTML，并用 `--slide N --body-file f.html` 把指定页 two-col 正文替换为 viz-grid 图示；`--dry-run` 验边界、自动备份 `*.bak.viz` |
 | `convert_html.py` | HTML → PDF |
 | 旧脚本 | `gen_kpi_dashboard.py`(Q4 快照)、`gen_kpi_dashboard_q3.py`(Q3 快照)、`insert_release_slide.py` 保留回溯，**不再维护其硬编码常量** |
+
+`references/` 复用资产：`viz_components.css`（5 类组件最终 CSS）、`viz_samples/*.html`（Q4 四页图示片段样例，仅作结构参考）。详见「核心专项少字多图规范」。
 
 ### 三、配置结构（quarter_config.json）
 
@@ -891,7 +1105,7 @@ $PY $S/build_quarter_pages.py --quarter 2026Q4 --refresh        # 换季度：�
 - `layout`：`total_pages=13` / `kpi_page=7` / `release_page=8` / `kpi_num=06` / `release_num=07` / `insert_before` 锚点。
 - `base_agenda`：母版目录页原文锚点（02 标题/desc、03/04 页码区间与 pill 序号）。**换母版时改这里，不改脚本。**
 - `agenda_tpl`：02 模块新标题与文案模板，支持 `{accept} {release} {tag} {versions} {times} {problems}` 占位符，数字由当季配置 + Excel 现场统计注入。
-- `quarters.<YYYYQn>`：`ready`（是否可生成）+ `kpi` 基线：`accept_total`、`accept_months`、`release_total`、`e2e_days`、`it_days`、`flow_eff`、`status`、**`proposed`**、`month_note`、`foot1`、`foot2`。
+- `quarters.<YYYYQn>`：`ready`（是否可生成）+ `kpi` 基线：`accept_total`、`accept_year_total`、`accept_year_quarters`、`accept_months`、`release_total`、`release_with_placeholder`、`release_version_count`、`release_groups`、`e2e_days`、`it_days`、`flow_eff`、`status`、**`proposed`**、`month_note`、`foot1`、`foot2`。实时值由 `gen_kpi_live.py --quarter <q>` 产出后回填。
 
 **内置门禁**：`ready=false` 或缺任一必需字段 → 直接报错并列出缺失；`sum(accept_months)` 与 `sum(status)` 必须都等于 `accept_total`，否则拒绝生成。遵守「数据一致性核查」「禁止为凑图表编造明细」。
 
@@ -915,7 +1129,7 @@ $PY $S/build_quarter_pages.py --quarter 2026Q4 --refresh        # 换季度：�
 
 ### 六、幂等、目录与页码规则
 
-`insert_quarter_pages.py` **永远从 `base_html`（12 页原始母版）读取**重建，因此重复执行不会重复插页或重复注入 CSS。一次完成：两段 CSS 注入 head → P7 标题/tag/`.bp` 替换 → SLIDE 8 前插 P8 → 02 模块改为「需求指标与版本集成发布（P07~P08）」双页导航、03/04 模块页码与 pill 序号 +1 → 页脚 `x/13`、`ht-num` 01~10、压轴讨论页 `.logo-box` 内序号 10→11、注释编号顺延。生成后校验 `slides == total_pages`，旧标题残留为 0。
+`insert_quarter_pages.py` **永远从 `base_html`（12 页原始母版）读取**重建，因此重复执行不会重复插页或重复注入 CSS。一次完成：两段 CSS 注入 head → P7 标题/tag/`.bp` 替换 → SLIDE 8 前插 P8 → 02 模块改为「需求指标与交付实证（P07~P08）」双页导航、03/04 模块页码与 pill 序号 +1 → 页脚 `x/13`、`ht-num` 01~10、压轴讨论页 `.logo-box` 内序号 10→11、注释编号顺延。落位即新顺序（②指标 → ③数字化），`layout` 锚点不可改动。生成后校验 `slides == total_pages`，旧标题残留为 0。
 
 ### 七、数据源变化自动比对
 

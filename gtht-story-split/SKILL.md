@@ -9,7 +9,7 @@ description: '国泰海通科技平台（fintech.gtht.com.cn）需求 Story 极�
 
   再调用 mcp__kjptai__create_story 在需求下逐条创建 Story
 
-  （两段式确认：prepare 返回 READY_TO_CONFIRM → 用户确认 → confirmed 提交；系统模板套用、Story 名称=需求名称/【配合测试】前缀、业务验收属性推断、父需求描述拷贝、
+  （两段式确认：prepare 返回 READY_TO_CONFIRM → 用户确认 → confirmed 提交；系统模板套用、Story 名称=需求名称/【配合测试】前缀、业务验收属性推断、需求内容完全继承父需求不加工、
 
   所属系统标签/二级需求类型/是否影响灰度升级等扩展属性填写），
 
@@ -52,7 +52,8 @@ disable: false
 | 2 | Step 4 prepare | 3 次（跨轮串行+脚本子进程） | **3 次并行（1 消息）** + 提交后 re-prepare×2（串行，因 updateTime 前移）；**走工具通道直出令牌，弃用 kjptai_prepare.py 子进程** |
 | 3 | 提交 | 3 次 | 3 次（confirmed=true + 工具通道令牌） |
 | 4 | Step 5 回查 | 1 次 | **0~1 次**：与 Step 6 检查（`query_technical_evaluation_progress`）**并行**——`create_story` 提交成功已返回完整 Story（含扩展属性），回查可用 Step 6 的 `query_technical_evaluation_progress` 一并覆盖（其含 Story 全字段）；仅当用户不发起评估时才单独 `query_requirement_flow` 回查 |
-| 5 | Step 6 检查+发起 | 无条件 | `query_technical_evaluation_progress` 幂等 → **询问+令牌预取并行（1 消息）** → 用户同意后直接提交 → **回查可省**（提交返回 SUCCESS 即确认落库，不再额外确认，省 1 次往返） |
+| 5 | Step 6 检查+发起 | 无条件 | `query_technical_evaluation_progress` 幂等 → **询问+令牌预取并行（1 消息）** → 用户同意后直接提交 → **提交后回查 1 次**（2026-11-24 R2611240098 优化：评估属对外通知，回查可拿到 `flow.logNodes[技术评估].userName` 通知名单 + 各 Story 看板态，供展示，不再"回查可省"；可与 Step 6.5 MD 同步确认合并输出） |
+| 6 | **单系统全链（预授权 2）** | 3 次 execute（prepare+submit → flow 回查 → 评估 prepare+submit → progress 回查） | **1 次 execute**（2026-12-09 R2612080093 固化，规则 #16 模板）：prepare→submit→flow 回查→评估 prepare→提交→progress 回查全在一个代码块内，仅返回精简决策字段，省 2 次跨边界往返 ≈ 12~15s |
 
 > 规则：**不牺牲功能与安全**——两段式确认保留（`--yes` 仅命令显式 opt-in 时跳过，落库参数完全一致）；幂等（flow stories）保留；回查双保险保留；模板负责人强制映射保留；工号双体系注意保留。仅合并重复调用、并行 prepare、去脚本子进程、去冗余查询。
 >
@@ -145,14 +146,14 @@ disable: false
 | `isHaveDev`/`isHaveTest`/`isHaveUat`/`isDesignWalkthrough`/`isHaveBus` | 1/0，按需求要素与系统角色推断；⚠️ **配合测试类「是否需要开发」同样选「是」=1**（`isHaveDev` 不设 0，2026-10-12 用户纠正）；⚠️ **UAT 需要测试：`isHaveUat` 一律选「是」=1**（⛔ 不设 0，2026-10-12 用户手工修改 Story 后固化：创建时若设 0，服务端虽可能联动置 1 但不可依赖，须显式传 1）；⚠️ **设计走查：`isDesignWalkthrough` 一律选「否」=0**（⛔ 不设 1，2026-10-14 用户固化：走查=否时无需 Designer，同时不传 `designerId`） |
 | `devManagePersonId`/`testManagePersonId`/`uatUserId` | **一律按业务规则 #4 模版映射表的默认负责人填写**（模版 devHeader/testHeader/uatHeader），禁止用评审研发人员或近期 Story 惯例替代；⚠️ **配合测试类同样必须填 `devManagePersonId`**——用该系统模版默认开发负责人（如集中清算→周哲博-015880），**不得留空**（2026-10-12 用户要求固化）；⚠️ **人员三字段一律传「姓名-工号」完整格式**（如 `周哲博-015880`），**严禁传纯工号**——服务端按「姓名-工号」规范化，纯工号（`110091`）会与规范化全集不一致触发 `Confirmed values changed` 重试（2026-11-05 R2610290057 实测） |
 | `designerId`/`businessAcceptor` | **设计师不填**（`isDesignWalkthrough=0` 时一律不传 `designerId`，2026-10-14 用户固化）；业务验收人=需求提出人（服务端解析） |
-| `description` | Story 富文本描述：**拷贝父需求描述**（`descSourceType=1`），可追加本系统改造要点。⚠️ **必须显式传 `description` 字符串**（即使 `descSourceType=1`）——否则首次 prepare 返回 `NEEDS_INPUT`（missingFields:["description"]）需补填后重新 prepare，增加 1 轮往返（2026-10-14 R2609160118 实测）；改造类 Story 传父需求背景+本系统改造点，配合类/清算类传对应系统清算逻辑描述 |
+| `description` | Story 富文本描述（即"需求内容"）：**必须逐字完整继承父需求内容（需求内容 `description` 原文），不得自行加工、提炼、改写、增删任何内容**（⛔ 不追加本系统改造要点、不含并改写、不提炼摘要、不自造描述；改造类/配合类 Story 一律同一份父需求原文；**唯一例外=平台模板占位提示段落 `【填写…】` 先剔除，见业务规则 #7**）。⚠️ **必须显式传 `description` 字符串**（即使 `descSourceType=1`）——否则首次 prepare 返回 `NEEDS_INPUT`（missingFields:["description"]）需补填后重新 prepare，增加 1 轮往返（2026-10-14 R2609160118 实测）。**父需求内容来源**：模式A 有 MD 时取 MD「二、需求内容」原文段落；模式B 无 MD 时以 `query_requirement` 返回的 `description` 原文为准；两者都不到时方可用父需求摘要并经用户确认后使用。⚠️ **「复刻自 Rxxxx」等来源标注属必要元信息**，仅允许追加在该段**之后**（换行），不得替换/夹入父需求原文（见业务规则 #7） |
 | `systemLabelId` | **所属系统标签**（扩展属性，随 `values` 传）：两融/质押业务 → `335`（场内信用交易）；其他 → `333`（场内现货交易）。详见业务规则 #11 |
 | `bchildTypeCode` | **二级需求类型**（扩展属性）：功能 → `"1000021"`。详见业务规则 #11 |
 | `isEffectGrayUpgrade` | **是否影响灰度升级**（扩展属性）：按评审纪要「灰度上线关注」判定，`1`/`0`。详见业务规则 #11 |
 | `values` | 扩展属性（systemLabelId/bchildTypeCode/isEffectGrayUpgrade）随此传；续跑/重试时用相同参数重新 prepare 即可（服务端重新级联解析），无需回传上次 normalizedValues——如需引用已解析工号，可从确认摘要「业务参数」JSON 读取 |
 
 **两段式确认协议（工具通道版：prepare 直出令牌，2026-08-28 实测，弃用脚本）**：
-1. **并行 prepare（单消息）**：对全部「待创建系统」在**同一条消息内并行**调用 `create_story`（不传 `confirmed`）——工具通道直接返回每条的 `mcpContinuation`（含 `confirmationToken` + `expectedUpdateTime` + `requestId` + 规范化 `submitArguments`，Agent 可见，无需脚本/HTTP 重放）。汇总各条 normalizedValues 工号后**一次性展示确认摘要表**（系统 / 开发 / SIT / UAT / 标签）；
+1. **并行 prepare（单消息）**：对全部「待创建系统」在**同一条消息内并行**调用 `create_story`（不传 `confirmed`）——工具通道直接返回每条的 `mcpContinuation`（含 `confirmationToken` + `expectedUpdateTime` + `requestId` + 规范化 `submitArguments`，Agent 可见，无需脚本/HTTP 重放）。汇总各条 normalizedValues 工号后**一次性展示确认摘要表**（系统 / 开发 / SIT / UAT / 标签）；摘要表**固定四件套**（2026-12-09 用户固化，缺一不可）：① 系统 / 开发 / SIT / UAT / 标签 / 灰度 / 属性开关；② **需求内容预览**——`description` 首 **80 字**（超出以「…」截断）+ 总字数（如「435 字」），供用户在确认阶段就核对「是否真为父需求原文」；③ **占位提示剔除披露**——若按规则 #7 剔除了平台模板占位段落，须写明「已剔除 N 处平台模板占位提示」并列出去掉的原文首句，未剔除则写「未剔除占位提示」；④ 末尾「回复 1=仅拆分 / 2=拆分并发起技术评估 / 其他=重新展示摘要」；
    > 旧路径 `kjptai_prepare.py` 子进程已弃用（`create_story` prepare 工具通道即可直出令牌）；该脚本仅保留作 `start_technical_evaluation` 的兜底（见 Step 6）。
 2. **用户确认（`--yes` 时跳过）**：默认等待对话中**明确确认**；命令带 `--yes` 时直接进入提交（落库参数与两段式完全一致）。
    > 💡 **二合一授权（2026-10-14 新增）**：确认摘要展示后可回复 **「确认」**（仅拆分）或 **「确认并评估」**（拆分 + 随后自动发起技术评估）——后者等价于对 Step 6 发起评估的**明确同意**，拆分提交后直接预取令牌提交评估、**不再二次询问**（详见 Step 6），省 1 轮用户确认（典型单系统需求墙钟约省 30~60s）。
@@ -204,7 +205,7 @@ disable: false
 2. **询问用户 + 令牌预取（并行，2026-09-16 优化）**：**若 Step 4 用户已回复「确认并评估」（即已明确同意），跳过本步询问，直接进入预取+提交**；否则向用户报告「Story 已就绪（N 个），评估尚未发起」，**明确询问是否现在发起技术评估**；**同时**（同一条消息内、不等用户回复）调用 DeferExecuteTool `start_technical_evaluation`（不传 `confirmed`）prepare——若工具通道直出 `confirmationToken` 则直接使用；若不直出（同 accept-review 的 review/accept 现象），回退运行 `scripts/kjptai_prepare.py --tool start_technical_evaluation --args '{"demandId":"R26xxxxxxx","reloadEvaluateMessage":"0"}'` 提取令牌。一步返回确认摘要（评估人、范围、待评估 Story 列表）+ 令牌参数；
    > ⚡ **令牌预取收益**：prepare 与用户思考确认并行执行，用户同意后**直接提交**，省 1 次串行 prepare 往返（墙钟约 5~10s）。令牌无 updateTime 依赖风险（本步前无其他写操作，令牌不会失效）。
 3. **提交**：用户明确同意后，携带 `confirmed=true` + `confirmationToken` + `expectedUpdateTime` + `requestId` + `_meta.sessionId` 提交；
-4. **回查（可省，2026-09-10 优化）**：`start_technical_evaluation` 提交成功返回 `SUCCESS` 即已落库，**默认不再额外调用 `query_technical_evaluation_progress` 确认**（省 1 次往返）；仅当用户要求确认或需向用户展示评估后看板状态时，才回查确认：`allCompleted=true` 且各 Story 进入「待开发/SIT/UAT测试评估」看板（2026-08-21 实测：发起后 story `itEvaluationStatusName`=待开发/SIT测试评估（无UAT）或 待开发/SIT/UAT测试评估（有UAT），开发/SIT/UAT completed 均=true）。
+4. **回查（2026-09-10 省往返 → 2026-11-24 R2611240098 改回「默认回查 1 次」）**：`start_technical_evaluation` 提交成功即已落库，但**评估属对外通知动作，用户通常需要看到"通知了谁 + 流转到哪个看板"**，故**提交后默认回查 1 次** `query_technical_evaluation_progress`：① 从 `flow.logNodes[board_name=技术评估].userName` 提取**实际通知人名单**展示（R2611240098 实测 11 人）；② 确认需求 `boardName` 由「待拆分」→「技术评估」、各 Story `itEvaluationStatusName` 进入「待开发/SIT/UAT测试评估」看板（无UAT时「待开发/SIT测试评估」）；③ 回查结果可一并用于 Step 6.5 的 MD 状态同步确认，合并输出。**仅当用户明确说"不用确认"时**才省略本次回查（提交返回 SUCCESS 即确认落库）。
 
 > ⛔ **禁止未经询问直接发起技术评估**——评估会通知各负责人，属对外动作，必须先经用户明确同意（业务规则 #10），`--yes` 不覆盖本步。令牌预取仅是「提前 prepare 备好令牌」，**提交动作仍须用户同意后执行**。
 
@@ -214,7 +215,7 @@ disable: false
 2. **价值量登记提醒**：同步提示「如需登记非开发工作量（NDW/价值量），可使用 `/gtht-ndw-fill <需求编号>` 一键评估登记」；
 3. **触发时机**：Step 5 回查通过后、或 Step 6 技术评估发起完成后，作为收尾提示一次性输出；
 4. **不强推**：仅作提醒，不擅自调用 `/adjust-plandate` 或 `/gtht-ndw-fill`（排期与价值量均属业务确认动作，须用户明确发起）；用户明确要求时才执行。
-5. **MD 文件 status 状态同步（2026-09-10 新增，R2609090040 沉淀）**：Story 拆分 + 技术评估完成后，若对应 `ba-to-dev` 需求分析 MD 文档存在，**主动提醒用户同步更新 Front Matter 的 `status` 状态**（`待拆分` → `技术评估中`），并新增 `story: [S2609100xxx]` 字段记录本次拆分的 Story 编号，保持本地 MD 与平台看板状态一致。用户明确要求时同步更新（如「md 文件 status 同步更新」）；不强推、不擅自改写用户未确认的字段。
+5. **MD 文件 status / story 同步（2026-09-10 新增，R2609090040 沉淀；2026-11-24 优化：由「提醒」升级为「主动询问 + 确认即改」）**：Story 回查通过后，若检测到对应 `ba-to-dev` 需求分析 MD 文档（按 `req_id` 匹配），**主动询问用户是否同步 Front Matter**——不要只丢一句「建议更新」（R2611240098 实测：纯提醒用户易忘）；用 AskUserQuestion 给出「同步 / 暂不同步」选项，并在问题中直接列出拟写入值：`status` = 平台当前看板状态（**本次未发起技术评估**时写 `待拆分（Story 已拆分，待发起技术评估）`；**已发起评估**时写 `技术评估中`），`story` = 回查 `stories[].storyCode` 编号数组（如 `[S2611240265, S2611240266]`），`updated` = 今天。用户点头后**按规则 17 一次性替换整个 front matter 块**完成同步，并在回复中报出改了哪几个字段；用户选「暂不同步」则就此打住、不反复提示。仍不强推、不擅自改写用户未确认的字段。
 
 ### Step 7（可选）：Story → Task 草稿
 用户明确要求「拆 Task」时，调用 `mcp__kjptai__split_story_to_tasks(storyNo="S26xxxxxxx")` 生成 Task 草稿；仅当用户说「创建单个 task」时用 `create_task`。
@@ -225,7 +226,7 @@ disable: false
 
 1. **前置硬闸门**：P1 状态/P2 归属/P3 评审任一不满足即停，防孤儿 Story；
 2. **幂等**：已有同系统 Story 跳过创建，不重复拆；
-3. **拆分范围=改造范围+联测白名单**：改造范围系统一律创建改造类 Story；「联测涉及系统」**仅当涉及白名单系统（集中交易、低延时、集中清算、参数中心、三方存管）时才自动拆分配合测试 Story**，其他系统（如集中营运）一律不拆 Story，仅记录联测配合关系；⛔ **「交易参数管理前台系统」豁免拆分（2026-10-15 用户固化，R2609220085 实测）**：改造范围即使出现该系统，**不创建独立 Story**——前台系统为后台系统的界面层（参数/办理端 web 界面，不承载独立业务逻辑），其改造随「交易参数管理后台系统」Story 一并评估；⛔ **「非本组负责系统」豁免拆分（2026-11-05 用户固化，R2610290057 实测）**：改造范围/联测涉及系统中出现的**他组负责系统**（如互联网融资系统、互联网三方交易中台系统、君弘APP交易大智慧子系统、顶点两融交易系统等厂商/他组系统）**一律不创建 Story**——由他组自行拆分，本技能仅处理**本组负责系统**（集中交易/低延时/集中清算/参数中心等，判定依据=评审纪要标注的系统归属，对齐 ba-to-dev P0 规则19「非本组系统改造描述不展开」），其改造/联测配合关系在报告与纪要中记录即可；实证：R2610290057 评审纪要【改造范围】含互联网融资系统（对应「富易和君弘客户端更换新跳转地址」），用户明确「**互联网融资系统 非我组系统，不需要拆 story**」，仅拆集中交易系统（改造类）+ 集中清算系统（联测配合测试类）两条 Story；**用户明确指示某改造范围系统不拆分时以用户指示为先**（用户指示＞改造范围）;
+3. **拆分范围=改造范围+联测白名单**：改造范围系统一律创建改造类 Story；「联测涉及系统」**仅当涉及白名单系统（集中交易、低延时、集中清算、参数中心、三方存管）时才自动拆分配合测试 Story**，其他系统（如集中营运）一律不拆 Story，仅记录联测配合关系；⛔ **「交易参数管理前台系统」豁免拆分（2026-10-15 用户固化，R2609220085 实测）**：改造范围即使出现该系统，**不创建独立 Story**——前台系统为后台系统的界面层（参数/办理端 web 界面，不承载独立业务逻辑），其改造随「交易参数管理后台系统」Story 一并评估；⛔ **「非本组负责系统」豁免拆分（2026-11-05 用户固化，R2610290057 实测）**：改造范围/联测涉及系统中出现的**他组负责系统**（如互联网融资系统、互联网三方交易中台系统、君弘APP交易大智慧子系统、顶点两融交易系统等厂商/他组系统）**一律不创建 Story**——由他组自行拆分，本技能仅处理**本组负责系统**（集中交易/低延时/集中清算/参数中心等，判定依据=评审纪要标注的系统归属，对齐 ba-to-dev P0 规则19「非本组系统改造描述不展开」），其改造/联测配合关系在报告与纪要中记录即可；实证：R2610290057 评审纪要【改造范围】含互联网融资系统（对应「富易和君弘客户端更换新跳转地址」），用户明确「**互联网融资系统 非我组系统，不需要拆 story**」，仅拆集中交易系统（改造类）+ 集中清算系统（联测配合测试类）两条 Story；**用户明确指示某改造范围系统不拆分时以用户指示为先**（用户指示＞改造范围）; ⛔ **配合测试永久排除清单（2026-12-09 用户固化，R2612080093 实测沉淀）**：联测/改造范围出现以下**客户端类、厂商类、他组类**系统时**一律不拆 Story（含【配合测试】类）**，仅在报告与评审纪要中记录联测配合关系：**君弘（含君弘APP、君弘APP网上交易服务端子系统、君弘APP交易大智慧子系统）、富易客户端、互联网融资系统、互联网三方交易中台系统、顶点两融交易系统、华锐 ATP、综合理财账户系统（含其作为上场文件生产方的角色）、集中营运系统**。判定用关键词匹配 `君弘|富易|互联网融资|三方交易中台|顶点|华锐|ATP|综合理财账户|账户系统|集中营运`，命中即「不拆」，**不必每次向用户复述确认**（省 1 轮交互）；仅当出现关键词未覆盖的陌生系统名、或该系统同时像客户端又像本组柜台（判定不清）时才询问用户，**严禁凭猜测拆**；实证：R2612080093 联测「君弘、富易客户端」→ 不拆，仅拆集中交易系统 1 条改造 Story;
 4. **系统→模版映射（强制）**：按改造范围系统套用对应模版，模版决定 `systemId`/`projectId`/`tId`/`systemModuleId`/开发/SIT/UAT 负责人 的取值，禁止自行改用其他系统变体、禁止用评审研发人员替代模版默认负责人：
 
 | 改造范围系统 | 套用模版 | `systemId` 实际取值 | 所属组 | 实施工程 | 系统模块 | 开发负责人(底层工号) | SIT 负责人(底层工号) | UAT 负责人(底层工号) | 验证状态 |
@@ -236,7 +237,7 @@ disable: false
 | 交易参数管理后台系统 | **交易参数管理后台系统** | `交易参数管理后台系统` | 交易技术组 | 参数中心持续建设 | 业务模块 | 胡玲杰-014013 | 高健-026249 | 丁伟-022028 | ✅已实建(R2608210053) |
 | 客户登记管理系统 | **客户登记管理系统** | `客户登记管理系统` | 清算技术组 | 集中清算平台持续建设项目 | 中间件 | 孙茂文-待回查 | 茆莹莹-待回查 | 刘青-待回查 | ⚠️待回查底层工号 |
 | 集中清算系统 | **集中清算系统** | `集中清算系统` | 清算技术组 | 集中清算平台持续建设项目 | 经纪分区 | 周哲博-015880 | 曾娟-035764 | 刘青-016379 | ✅已实建(R2608070169) |
-| 低延时全局风控系统 | **低延时全局风控系统** | `低延时全局风控系统` | 交易技术组 | 低延时全局风控域持续建设 | 风控模块 | 刘勇明-014611 | 杜军辉-117790 | 刘慧雨-124577 | ⚠️待首次实建回查底层工号 |
+| 低延时全局风控系统 | **低延时全局风控系统** | `低延时全局风控系统` | 交易技术组 | 低延时全局风控域持续建设 | 风控模块 | 刘勇明-014611 | 杜军辉-117790 | 刘慧雨-124577 | ✅已实建(R2611230070-S2611230116) |
 | 全业务实时资产计算中心系统 | **全业务实时资产计算中心系统** | `全业务实时资产计算中心系统` | 清算技术组 | 实时资产计算中心持续建设 | 资产核心 | 杨志华-待回查底层(New 111473) | 茆莹莹-待回查底层(New 117966) | —（UAT自测=否） | ⚠️待首次实建回查底层工号（2026-10-23 截图更新：实施工程/系统模块有变） |
 
 > ⚠️ **低延时创新域系统名称统一（2026-10-20 用户指示）**：低延时创新域系统名称**统一使用 `低延时交易系统（创新域）`（全角括号）**，**严禁再出现/选择「两融创新域」字样**（旧称 `低延时交易系统(两融创新域)` 已废弃）；拆分 Story、填写 systemId 字典、评审纪要/需求文档引用时一律用新名称，勿与「低延时交易系统(大集中-信创域)」混淆（括号内为「创新域」三字，无「两融」前缀）。
@@ -267,7 +268,8 @@ disable: false
    > 🔀 **「低延时全局风控系统」模版分流规则（2026-09-07 固化）**：需求内容涉及 **「GRC」**（全局风控/Global Risk Control）关键词 → 套用「**低延时全局风控系统**」模版，**不再走低延时交易系统模版**（业务虽属低延时但归属系统不同：交易系统做订单，全局风控做限额/阻断/监控）。**适用场景**：交易风阻断控制、低延时全局风控域改造等。
    > - 负责人：开发=刘勇明（与信创域同开发）、SIT=杜军辉（New 117790）、UAT=刘慧雨（New 124577）——SIT/UAT 工号与信创域**底层 024090/028581 不一致**（实际是同一组人但截图显示 New 工号，底层待回查）。
    > - 与「低延时交易系统(大集中-信创域)」**开发负责人同为刘勇明**，**严禁混用**：两者 systemId 指向不同实例，SIT/UAT 也不同。
-   > - **首次实建前**需回查存量 GRC Story（涉及「GRC」关键词的需求）补全 systemId/projectId/tId/systemModuleId 及 SIT/UAT 底层工号。
+   > - **回查存量 Story 仅取级联 ID，严禁取其负责人（2026-11-23 R2611230070 固化）**：回查存量 GRC Story（如 S2609070077）**仅用于补全 `systemId`/`projectId`/`systemModuleId`/`tId` 级联 ID**；**`devManagePersonId`/`testManagePersonId`/`uatUserId` 一律按本表模版默认值填写（开发=刘勇明-014611、SIT=杜军辉-117790、UAT=刘慧雨-124577），严禁照抄存量 Story 的 `devHeaderName`/`devManagePersonId`**——存量 Story 的负责人字段（如 S2609070077 的 devManagePersonId=035487 战明浩）是**该次实建时的实际流水**，不是模版权威值，照抄会导致负责人错误；评审研发人员（如 R2611230070 研发=战明浩）同样仅作评审参考，**Story 负责人一律以模版表为权威**。
+   > - **首次实建前**需回查存量 GRC Story（涉及「GRC」关键词的需求）补全 systemId/projectId/tId/systemModuleId；SIT/UAT 底层工号（杜军辉-117790/刘慧雨-124577）已由 R2611230070 实建确认。
 
    > 模版负责人数据源（纯 MCP）：调用 `query_requirement_flow` 读取**存量 Story** 的级联字段（systemId/projectId/tId/systemModuleId/devHeaderName/testHeaderName/uatUserName）**回查验证**；首次使用某系统的模版映射需经用户确认后固化到本表（2026-08-21 实测：R2608110058 存量 Story 提供低延时/集中交易真实级联 ID；**客户登记管理系统字段来自 2026-08-21 截图：技术研发部/清算技术组/集中清算平台持续建设项目/中间件/资金清算；开发负责人=孙茂文-117238、SIT负责人=茆莹莹-117966、UAT负责人=刘青-110436**；**集中清算系统字段来自 2026-09-01 截图：技术研发部/清算技术组/集中清算平台持续建设项目/经纪分区（模块 ID 11000162，截图文本 `经纪分区&&11000162`）/资金清算；开发负责人=周哲博-110091、SIT负责人=曾娟-113932、UAT负责人=刘青-110436**；**交易参数管理后台系统字段来自 2026-08-28 用户截图（展示 New 工号）+ R2608210053-3 实建回查（底层工号）：技术研发部/交易技术组/参数中心持续建设/业务模块/场内交易产品管理标签(369)；开发负责人=胡玲杰(底层014013/New108495)、SIT负责人=高健(底层026249/New120642)、UAT负责人=丁伟(底层022028/New115790)；级联 ID 从 R2608070010 存量 Story 回查验证，底层工号经 R2608210053-3 实建确认**）；**低延时交易系统（创新域）字段来自 2026-09-01 截图：技术研发部/交易技术组/NGTP持续建设/两融交易模块/场内信用交易；开发负责人=刘勇明-108980、SIT负责人=刘牧青-124581、UAT负责人=聂章艳-120199；适用场景=需求运行在 98 创新域（内容涉及「个微」/「98」/「G1」关键词之一；与「低延时交易系统(大集中-信创域)」95 信创域按「运行域」互斥分流，**两融/信用业务默认信创域**）**；**低延时全局风控系统字段来自 2026-09-07 截图：技术研发部/交易技术组/低延时全局风控域持续建设/风控模块/交易风险阻断控制（系统标签=交易风险阻断控制，**与场内现货/信用不同**，新字典待确认）；开发负责人=刘勇明-108980、SIT负责人=杜军辉-117790、UAT负责人=刘慧雨-124577（均为 New 工号，底层待回查）；适用场景=需求内容涉及「GRC」（全局风控/交易风险阻断）关键词；与低延时交易系统**严禁混用**（systemId/工号组合不同）。**用户未特别指定时，开发/SIT/UAT 负责人一律按本表模版默认值填写；仅业务验收人（businessAcceptor）按需求提出人填写。
    > ⚠️ **ID/工号传参原则（2026-09-01 修订）**：`systemId`/`projectId`/`tId`/`systemModuleId`/各负责人字段**优先传服务端 ID 值**；传平台显示名称是否可解析**因系统而异**（集中清算系统支持名称解析；低延时系统传名称会触发 NEEDS_INPUT 返回可选列表）。**最稳妥**：先按下方 ID 字典传 ID；字典未收录或解析失败时，用名称触发服务端返回可选级联列表，再取正确 ID 回填。**负责人字段一律传底层工号**（`create_story` 自动映射 New 工号；截图/回查显示的 New 工号不可直接传）。下方为实测 ID 字典：
@@ -280,7 +282,7 @@ disable: false
    > | 交易参数管理后台系统 | 1585110383611MMQ3P | 10000385 | 3e11ea634e4a4a7ba1 | a13fc2ddba0d446b86 | 胡玲杰-014013/108495 | 高健-026249/120642 | 丁伟-022028/115790 | 369 | R2608210053 |
    > | 客户登记管理系统 | 待回查 | 待回查 | 待回查 | 待回查 | 孙茂文-待回查/117238 | 茆莹莹-待回查/117966 | 刘青-待回查/110436 | 358 | 截图 |
    > | 集中清算系统 | 1539073197362VTA7L | 11000162 | 16666895075975O7TS | 1316414976140JJU42 | 周哲博-015880/110091 | 曾娟-035764/113932 | 刘青-016379/110436 | 358 | R2608070169 |
-   > | 低延时全局风控系统 | 待回查 | 待回查 | 待回查 | 待回查 | 刘勇明-014611/108980 | 杜军辉-024090/117790 | 刘慧雨-028581/124577 | 交易风险阻断控制(待确认ID) | 截图(待实建回查) |
+   > | 低延时全局风控系统 | 173208014357600176 | 11000227 | 5432339201324388bc | a13fc2ddba0d446b86 | 刘勇明-014611/108980 | 杜军辉-024090/117790 | 刘慧雨-028581/124577 | 场内信用交易(335) | ✅已实建(R2611230070-S2611230116 回查 S2609070077) |
    > | 全业务实时资产计算中心系统 | 待回查 | 待回查(资产核心) | 待回查 | 1316414976140JJU42(清算技术组) | 杨志华-待回查底层/111473 | 茆莹莹-待回查底层/117966 | —(UAT自测=否，不传uatUserId) | 境内现货估值(待确认ID) | 截图(2026-10-23，待实建回查) |
    >
    > - **全业务实时资产计算中心系统（2026-10-23 用户截图更新，覆盖 2026-10-22 旧版）**：产品版本=`2022年融资融券持中后台综建设`、产品模块=`信用中台`、所属部门=`技术研发部`、所属组=`清算技术组`、所属系统=`全业务实时资产计算中心系统`、实施工程=`实时资产计算中心持续建设`（⚠️ 2026-10-23 由「全业务实时资产计算中心」更新）、所属系统标签=`境内现货估值`（**新字典值，ID 待首次实建回查**）、所属系统模块=`资产核心`（⚠️ 2026-10-23 由「实时查询服务」更新，ID 待回查）、二级需求类型=`功能`(1000021)、需求级别=P3；属性开关（2026-10-22 截图二）：`isHaveDev=1`（开发负责人=杨志华，New 111473）、`isHaveTest=1`（SIT 负责人=茆莹莹，New 117966）、**`isHaveUat=0`（UAT自测=否，不传 `uatUserId`）**、`isDesignWalkthrough=0`（不传 `designerId`）。⚠️ **该系统为「UAT=否」系统级例外，覆盖规则 #5「isHaveUat 一律=1」默认值**（用户截图明确为准）；开发/SIT 负责人显示为 New 工号，**底层工号首次实建前须回查存量 Story 或由 `create_story` 服务端映射**。
@@ -293,7 +295,7 @@ disable: false
    > - **新系统模版映射**经用户确认后追加到本表；待回查项首次使用前先回查存量 Story 或经用户确认补全。
 5. **Story 名称=需求名称**：改造类 Story 名称直接取**父需求名称**（不再用「系统名+改造」）；配合类=`【配合测试】`+需求名称；⚠️ **配合测试类「是否需要开发」同样选择「是」=`isHaveDev=1`**（⛔ 2026-10-12 用户纠正：**不设 0**，拆分配合测试 Story 时该字段同样选「是」），`devManagePersonId` 按业务规则 #4 模版映射填该系统默认开发负责人（如集中清算→周哲博-015880）必填；⚠️ **所有 Story（含配合测试类）「是否需要UAT」一律选「是」=`isHaveUat=1`**（⛔ 2026-10-12 用户手工修改固化：UAT 需要测试，不设 0）；**配合类 Story 仅对联测白名单系统（集中交易、低延时、集中清算、参数中心、三方存管）创建**，白名单外系统（如集中营运）不拆；⚠️ **设计走查一律「否」=`isDesignWalkthrough=0`、`designerId` 不填**（2026-10-14 用户固化，走查=否时无需 Designer）；
 6. **模板套用**：工程/系统/模块/人员按需求模板与系统配置级联推导，不手写死值；
-7. **父描述拷贝**：Story 描述默认拷贝父需求描述，保证上下文完整；
+7. **需求内容完全继承父需求（强制，2026-11-26 用户固化）**：Story 的 "需求内容"（`description`）**必须 100% 逐字继承父需求内容（需求内容 `description` 原文），严禁自我加工、提炼、改写、重启句、合并或追加任何内容**——改造类与配合类 Story 一律填同一份父需求原文，不因系统不同而裁剪/调整（父需求内容是唯一事实基准，系统差异体现在 `summary`/`systemId`/负责人等字段，而非需求内容）。来源：模式A 取 `ba-to-dev` MD「二、需求内容」原文段落；模式B 取 `query_requirement` 返回的 `description` 原文；两者均缺失时向用户获取并经确认后在 Story 填与父需求一致的内容。**唯一允许的追加**：必要来源元信息（如「复刻自 Rxxxx（已上线·大集中-信创域），实现方案/风控口径对齐复用」）仅换行追加在父需求原文之后，不得替换/改写父需求原文本身； 🧹 **占位提示剔除例外（2026-12-09 用户固化，R2612080093 实测沉淀）**：父需求 `description` 中来自科技平台模板的**占位提示段落**（形如 `<p>【填写需求背景:…】</p>`、`<p>【填写需求描述:…】</p>`，特征 = 整段被 `【】` 包裹且含「填写」字样）**必须先剔除再继承**——它们不是业务内容，带进 Story 会误导开发与测试；**剔除粒度 = 整个 `<p>` 段（或整行），其余原文一字不改**（错别字、引号错配、空格一律原样保留，与 ba-to-dev 一/二章口径一致）；剔除后**必须披露**：确认摘要按「四件套」第③项写明「已剔除 N 处平台模板占位提示」+ 被删原文首句，最终回复同样说明，供用户复核；未命中占位提示则写「未剔除占位提示」，不得谎报；
 8. **单次单需求**：一次只处理一个需求，防扩大化；
 9. **回查双保险**：提交后必须回查核对；
 10. **两段式确认 + Step 6 需用户明确指令**：所有写操作（create_story / start_technical_evaluation）必须先 prepare 展示确认摘要，用户对话中明确确认后提取令牌提交，禁止擅自落库；**发起技术评估属对外动作（通知各负责人），创建完 Story 后默认不发起，必须先向用户报告检查结果并询问，用户明确同意后才 prepare+提交**；**requestId/令牌复用规则（2026-10-08 新增，R2609140034 实测沉淀）**：正式提交返回 `NEEDS_CONFIRMATION` 时，**必须提取服务端最新返回的 `submitArguments.requestId` 与 `confirmationToken` 原样复用**——旧 requestId 已过期无效（曾致提交被拒），同一次提交超时重试也必须复用原 requestId（服务端 `retryRule="Reuse the same requestId for retries"`）；R2609140034 提交时曾用旧 requestId `1916ed1f-...` 被拒，换服务端新返 `ef7959d6-...` 后成功；**提交参数三件套（2026-10-14 追加，R2609280016 实测）**：提交须携带**同一次 prepare** 返回的 `expectedUpdateTime` 与 `requestId`、`confirmationToken` **三者一体**，缺 `expectedUpdateTime` 被拒（服务端 `NEEDS_INPUT`「缺少：expectedUpdateTime」）；重新 prepare 后必须用**本次新生成的 requestId** 提交——判据=requestId 是否本次新生成（令牌是内容哈希不可作判据）；**二合一确认（2026-10-14 追加）**：用户明确回复「确认并评估」即同时授权拆分提交与随后发起技术评估两个写动作（评估属对外通知仍须用户明确同意，但可在同一确认中一并授权，不违背本规则两段式原则）；
@@ -339,22 +341,44 @@ disable: false
     };
     ```
     **禁止**返回完整 `availableActions` 数组（9 个完整对象 ~3KB token）；仅提取 `buttonName` 做布尔判断即可。
-16. **拆分→评估链式执行（2026-11-09 R2611050089 实测沉淀，省 2 轮往返）**：用户回复 `2`（拆分+评估）时，**单系统场景**在**一个 execute 代码块内链式完成全部 4 步**：
+16. **拆分→评估链式执行（2026-11-09 R2611050089 实测沉淀；2026-12-09 R2612080093 升级为「一次 execute 全链」）**：用户回复 `2`（拆分+评估）时，**单系统场景**在**一个 execute 代码块内链式完成全部 5 步**（截至 2026-12-09，旧模板仍拆成 2~3 次 execute，跨边界往返各 5~8s，已废）：
     ```javascript
-    // 链式执行模板（单系统，用户已预授权 2）
-    // Step 1: create_story prepare → submit
+    // 一次 execute 全链模板（单系统 + 用户已预授权 2）
+    // Step 1: create_story prepare → 校验 → submit（values 双层回传）
     const prep = await tools.kjptai.create_story({ ...args });
     const mc = prep?.mcpContinuation || prep?.data?.mcpContinuation;
-    const sub = await tools.kjptai.create_story({ ...mc.submitArguments, confirmed: true });
-    // Step 2: query_requirement_flow 确认 Story 落库
+    if (!mc) return { stage: "prepare", missing: prep?.data?.missingFields, keys: Object.keys(prep?.data || {}) };
+    const sv = mc.submitArguments.values || {};
+    const base = { ...args, ...mc.submitArguments, ...sv };
+    base.values = sv; base.confirmed = true; base.demandId = demandId;   // 防 Confirmed values changed
+    const sub = await tools.kjptai.create_story(base);
+    // Step 2: flow 回查（Story 落库 + 扩展属性三件套 + 负责人）
     const flow = await tools.kjptai.query_requirement_flow({ demandId });
-    // Step 3: start_technical_evaluation prepare → submit
-    const evalPrep = await tools.kjptai.start_technical_evaluation({ demandId });
-    const evalMc = evalPrep?.mcpContinuation || evalPrep?.data?.mcpContinuation;
-    const evalSub = await tools.kjptai.start_technical_evaluation({ ...evalMc.submitArguments, confirmed: true });
-    return { storyStatus: sub?.status, evalStatus: evalSub?.status, stories: flow?.data?.data?.stories?.map(s=>s.storyNo) };
+    const fd = flow?.data?.data || flow?.data || {};
+    const stories = (fd.stories || []).map(s => ({
+      storyNo: s.storyCode || s.storyNo, summary: s.summary, systemName: s.systemName,
+      dev: s.devManagePerson, sit: s.testHeaderName, uat: s.uatUserName,
+      label: s.systemLabelName, bchild: s.bchildTypeCode, gray: s.isEffectGrayUpgrade,
+      status: s.statusName || s.storyStatusName, eval: s.itEvaluationStatusName,
+    }));
+    // Step 3: start_technical_evaluation prepare → submit（令牌直出；不直出则回退 kjptai_prepare.py）
+    const ep = await tools.kjptai.start_technical_evaluation({ demandId, reloadEvaluateMessage: "0" });
+    const emc = ep?.mcpContinuation || ep?.data?.mcpContinuation;
+    if (!emc) return { stage: "eval-prepare", stories, keys: Object.keys(ep?.data || {}) };
+    const esub = await tools.kjptai.start_technical_evaluation({ ...emc.submitArguments, confirmed: true });
+    // Step 4: progress 回查（看板 + 评估状态 + 评估通知人）
+    const prog = await tools.kjptai.query_technical_evaluation_progress({ demandId });
+    const pd = prog?.data?.data || prog?.data || {};
+    const notified = ((pd.flow || {}).logNodes || []).flatMap(n => n.userName || []).filter(u => u && u.trim());
+    // Step 5: 只返回精简决策字段（禁止返回完整 prepare/progress 响应，防截断丢令牌）
+    return {
+      storyStatus: sub?.data?.status, created: JSON.parse(JSON.stringify(sub?.data || {})).data?.created ?? null,
+      boardName: fd.demand?.boardName || fd.boardName, stories,
+      evalStatus: esub?.data?.status, notified,
+      evalProgress: { completed: pd.completed, pending: pd.pending },
+    };
     ```
-    **适用条件**：① 单系统 Story（无 re-prepare 串行约束）；② 用户已预授权 `2`；③ `create_story` submit 返回 SUCCESS。**不适用**：多系统 Story（需串行 re-prepare，无法链式）；用户回复 `1`（仅拆分，不发起评估）。
+    **适用条件**：① 单系统 Story（无 re-prepare 串行约束）；② 用户已预授权 `2`；③ `create_story` prepare 返回 `missingFields=[]` 且 `normalizedValues` 三字段（systemName/devManagePerson/systemLabelName）与模版映射一致（规则 #14 Spot check）。**不适用**：多系统 Story（需串行 re-prepare，无法链式）；用户回复 `1`（仅拆分，不发起评估，跳过 Step 3/4，只做 Step 1~2）。**失败降级**：任一步返回非 SUCCESS 或 `missingFields` 非空时，**停在该步**并把 `stage` + 关键差异返回对话，按 Step 4 异常说明补参重跑该步，**禁止盲试换参**。**实测（2026-12-09 R2612080093）**：拆分 + 评估 + 双回查原 3 次 execute → 现 1 次，省 2 次往返 ≈ 12~15s；
 17. **本地 MD Front Matter 一次性替换（2026-11-09 R2611050089 实测教训，防误删）**：更新需求 MD 文档的 Front Matter 时（如 `status` / `story` / `updated` 字段），**用一次 edit 替换整个 `---` 块**，**禁止逐行增删**（逐行 edit 易因 oldString 匹配范围不当导致相邻字段被误删，R2611050089 实测：3 次 edit 才正确更新 front matter，第 2 次 edit 误删了 status/story 行）。**正确模式**：
     ```javascript
     // ✅ 一次性替换整个 front matter 块

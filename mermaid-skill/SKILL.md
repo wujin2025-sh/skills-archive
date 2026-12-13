@@ -49,7 +49,7 @@ curl --version  # Just need curl
 4. **Validate** — run validation (REQUIRED before export)
 5. **Export** — use `mmdc` or Kroki API to produce PNG/SVG/PDF
 6. **Self-check (vision)** — read the exported PNG and fix readability/layout defects that automatic layout can't prevent (clipped labels, cramped density, wrong orientation), then re-validate + re-export. Max 2 rounds; skip if no vision. See **Self-Check (vision)** below.
-7. **Review loop** — show the image to the user, apply the minimal `.mmd` edit per request, re-export until approved (5-round safety valve). See **Review Loop** below.
+7. **Review loop** — show the image to the user, apply the minimal `.mmd` edit per request, re-export until approved (5-round safety valve). For diagrams **embedded in Obsidian/Markdown**, apply the mandatory gates in the Obsidian section below before showing. See **Review Loop** below.
 8. **Report** — tell user the output file paths
 
 ## Validation (Required)
@@ -90,6 +90,27 @@ Validation (above) only proves the syntax is legal — it says nothing about whe
 - Max **2 self-check rounds** — if issues remain after 2 fixes, show the user anyway.
 - **Re-validate (syntax) and re-export after every fix.**
 - If vision is unavailable, skip self-check and show the PNG directly.
+
+## Obsidian / Markdown 内嵌图：布局与可读性（2026-11-27 实测）
+
+业务文档（如 Obsidian 需求分析 MD）里的图**不导出文件、按容器宽度等比缩放**，与独立 `.mmd` 导出 PNG 的调优逻辑不同。以下第 1、4、5 条为**必做门禁**，第 2、3 条为按图感观高度酌情选用的调参手段：
+
+1. **围栏语言**：Obsidian 只有 `mermaid` 语言标记的围栏才渲染；把 `sequenceDiagram` / `flowchart LR` 直接写成围栏语言会显示为纯文本。同一文档内所有图统一使用 `mermaid` 作为围栏语言标记。
+2. **缩放原理**：观感高度 ≈ 容器宽度 × (SVG 高 / SVG 宽)。「图偏矮」的根因是**宽高比**，不是节点数量或字号本身；先判断是不是多列 LR 把画布撑扁。
+3. **调高手段优先级**（按有效性排序，实测 R2610270071）：
+
+| 优先级 | 手段 | 适用场景 / 注意 |
+|---|---|---|
+| 1 | 节点名强制 `<br/>` 两行 | 增高节点框且**不撑宽画布**；LR 链或两图高度对齐首选 |
+| 2 | `rankSpacing` 调小（`120→70`） | LR 横向收窄，等比缩放后显示更高 |
+| 3 | 边标签精简 | 表名 / 字段 / 长说明移到图下注记，避免撑宽画布 |
+| 4 | `diagramPadding` 调大（`16→40`） | 只加上下留白，会被一起缩放，属**辅助**手段，不要只调它 |
+| 5 | `nodeSpacing` | 只控制**同列多节点**的上下间距；每列单节点的 LR 链调它**无效** |
+
+4. **结构先于调参**：一张图混联机实时 / 日终 T+1 / 偶发配置三种时间尺度会变成「面条图」，改间距无解 → 按时间尺度拆图、一图一主题；回切内置逻辑画独立节点而非 `A→A` 自环；用线型编码交互性质（实线=联机、`-.->`=应急、`==>`=文件），配色 ≤2 色系。业务文档的口径细则见 `ba-to-dev` P0#26 / `_shared/SHARED.md` 数据流图块。
+5. **渲染链降级**：本机 `mmdc` 损坏（空模块）、Kroki HTTP000、npm 源不通时，不反复重试安装——改用「静态语法校验 + 可视化引擎渲染复核」：
+   - 静态校验清单：围栏语言为 `mermaid`；sequence 的 `participant` 声明与使用一致；`Note over` 端点仅 1–2 个 participant（跨多人只写区间两端，写三个会 `Parse error: Expecting 'TXT', got ','`）；`rect/end`、`subgraph/end` 配对；`%%{init:...}%%` 的 JSON 可解析；边标签不含 `<br/>`；无意外自环（`A --> A`）；`classDef` / `class` 引用的样式有定义；节点引用一致。
+   - 视觉复核：在**等宽容器**中渲染图块对比高度与可读性，静态校验通过 ≠ 视觉通过；无法实渲时如实标注「未在 Obsidian 实际渲染验证」，不得声称渲染成功。
 
 ## Review Loop
 
@@ -277,3 +298,8 @@ curl -X POST -H "Content-Type: text/plain" --data-binary @diagram.mmd https://kr
 | Blank/small output | Add `-w 2048` flag |
 | Participant order wrong | Declare `participant` explicitly at top |
 | Subgraph name with spaces | Wrap in quotes: `subgraph "My Layer"` |
+| Obsidian shows raw code instead of a diagram | Fence language must be `mermaid`, not `sequenceDiagram` / `flowchart LR` |
+| `Parse error ... Expecting 'TXT', got ','` on `Note over A,B,C` | `Note over` accepts only 1–2 participants; use the two endpoints (`Note over A,C` spans A→B→C) |
+| Raising `nodeSpacing` does not make an LR chain taller | `nodeSpacing` only affects multiple nodes in one column; use `<br/>` node wrap / smaller `rankSpacing` / shorter edge labels |
+| `diagramPadding` alone does not fix a flat diagram | It is scaled together with the canvas; fix aspect ratio first (see Obsidian section) |
+| mmdc / Kroki / npm all unavailable | Do not keep retrying installs; run static syntax checks + visual engine review, and disclose that real rendering was not verified |

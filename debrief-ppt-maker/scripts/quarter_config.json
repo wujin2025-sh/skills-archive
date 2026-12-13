@@ -17,6 +17,7 @@
     "owner": "吴进"
   },
   "layout": {
+    "_order_note": "落位已符合四模块新顺序（2026-12-08 定稿）：②需求指标与交付实证=P07/P08 → ③数字化与效能治理=P09/P10 → ④规划与讨论=P11/P12。故 kpi_page/release_page/insert_before 无需改数字；改了反而会破坏顺序。",
     "total_pages": 13,
     "kpi_page": 7,
     "release_page": 8,
@@ -34,7 +35,7 @@
     "m04_pills": ["09 后续工作规划（五阶蓝）", "10 难点创新点讨论（难点与建议）"]
   },
   "agenda_tpl": {
-    "m02_title": "需求指标与版本集成发布（P07 ~ P08）",
+    "m02_title": "需求指标与交付实证（P07 ~ P08）",
     "desc": "受理 {accept} 项、版本排期交付 {release} 项；{tag} 负责 {versions} 个版本、{times} 次发版，已登记 {problems} 起发版问题",
     "pills": [
       "06 本季度需求指标看板",
@@ -63,19 +64,24 @@
     },
     "2026Q4": {
       "ready": false,
-      "_todo": "Q4 为进行时，效能度量看板尚未出季度全量截图。已知：受理 13、版本排期交付 54、覆盖版本排期 7、Q3 参照 85、受理月份 10 月 11 / 11 月 2（见 gen_kpi_dashboard.py Q4 快照）。缺 status 状态构成、e2e_days、it_days、flow_eff；补齐后再置 ready=true。禁止用估算值填坑。",
+      "_todo": "Q4 为进行时。全页指标已由 gen_kpi_live.py --quarter 2026Q4 实时生成（2026-12-09）：受理 26（10月11/11月9/12月6，本人受理 receive_time 落 Q4）、全年 257（Q1 75/Q2 78/Q3 78/Q4 26 自洽）、版本排期交付 36（含占位 41，6 版：20261120 11/20261023 8/20261106 7/20261204 7/20261009 2/热补丁 1，宽表 26982 行实时口径）。旧的 11-11 基线受理 13 / 排期 54 / 7 版已废弃。缺 status 状态构成、e2e_days、it_days、flow_eff；补齐后再置 ready=true。禁止用估算值填坑。取数方法见 SKILL.md「看板页一键实时生成规范」。",
       "kpi": {
-        "accept_total": 13,
-        "accept_months": [["10月", 11], ["11月", 2]],
-        "release_total": 54,
+        "accept_total": 26,
+        "accept_year_total": 257,
+        "accept_year_quarters": [["Q1", 75], ["Q2", 78], ["Q3", 78], ["Q4", 26]],
+        "accept_months": [["10月", 11], ["11月", 9], ["12月", 6]],
+        "release_total": 36,
+        "release_with_placeholder": 41,
+        "release_version_count": 6,
+        "release_groups": [["20261120", 11], ["20261023", 8], ["20261106", 7], ["20261204", 7], ["20261009", 2], ["20261123热补丁", 1]],
         "e2e_days": null,
         "it_days": null,
         "flow_eff": null,
         "status": null,
         "proposed": null,
-        "month_note": "口径：最后一次需求受理时间；Q4 为进行时数字",
-        "foot1": "口径：受理数按最后一次需求受理时间，含主受理与共同受理；上线数按版本排期日期落在 2026Q4、按需求编号去重、不按需求状态筛选。",
-        "foot2": "数据来源：科技平台效能度量看板 / 需求集合大宽表；Q4 未完结。"
+        "month_note": "口径：个人驾驶舱本人受理（含共同受理）、按需求受理时间 receive_time 落 2026Q4；统计日期 2026-12-09",
+        "foot1": "口径：受理数取个人驾驶舱「受理需求」（本人受理，按 receive_time 落 2026Q4 计，明细 26=10月11+11月9+12月6）；上线数按版本排期日期落在 2026Q4、按需求编号去重、不按需求状态筛选。",
+        "foot2": "数据来源：个人驾驶舱 MyCockpit（overview / accepted-demands?year=2026&quarter=4 实测，统计日期 2026-12-09）/ 需求集合大宽表；Q4 未完结，季末终值待补录。"
       }
     }
   }

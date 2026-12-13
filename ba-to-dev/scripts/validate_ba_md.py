@@ -4,6 +4,7 @@
 用法:
   python3 validate_ba_md.py <file.md> [--fix]
   python3 validate_ba_md.py <dir>   [--fix]   # 目录则递归校验全部 .md
+  python3 validate_ba_md.py <file.md> --emit-hash   # 输出一、二章正文 sha256（供写入 front matter source_hash）
   python3 fix_reqid_filenames.py <dir> [--apply]  # 历史文件名补号（9 位残缺号 → R+10 位），默认 dry-run
 
 规则清单:
@@ -13,14 +14,24 @@
   R2 (P0) Front Matter    : 必须含 req_id/submitter/ndw/created/updated/tags/domain/system/status 九项
   R3 (P0) 评审纪要 9 项    : 需求补充说明/改造范围/各系统改造功能/前端界面/接口交互/业务参数/灰度上线关注/联测涉及系统/业务关注点 逐项齐全；并校验第 2 项【改造范围】与第 8 项【联测涉及系统】绝对互斥（改造范围内系统不得在联测项重复出现，涉及改造必然联测）
   R4 (P0) 纪要末尾红线    : 严禁「涉及系统：」行；「预计上线日期」之后不得再输出其他内容行（附件清单/--- 分隔线/「评审决策日志（可选）」小节除外，附件清单标题支持纯文本或 **加粗**；评审决策日志豁免见 2026-10-12）
-  R5 (P2) 分点缩进统一    : 9 项小节分点 (N) 统一 3 空格缩进；「各系统改造功能」的 ① 功能点统一 8 空格缩进（--fix 自动修复）
+  R5 (P2) 分点缩进统一    : 9 项小节分点 (N) 统一 3 空格缩进；「各系统改造功能」的 ① 功能点统一 5 空格缩进（--fix 自动修复）
   R6 (P1) 表格前需空行    : 表格起始行（第一个以 | 开头的行）前一行须为空行或 --- 分隔线，否则 Obsidian/GFM 不识别为表格（2026-10-12 新增）
   R7 (P1) 系统名门禁      : 评审纪要【改造范围】+【各系统改造功能】出现的含「系统」中文名须能在 system_list.csv 第一列精确匹配；不在清单则告警（疑似非本组/厂商系统需核实责任方，见 P0#19）
   R8 (P1) file:// 链接存在: 文档内 file:// 本地链接逐一 test -f（自动解码 %20、剥离 :行号 伪影）；指向不存在的文件则告警死链
-  R9 (P1) 双链文件存在    : [[文件名]] 双链（含日期-R号 命名）需在文档所在目录找到对应 .md 文件，否则告警悬空双链
+  R9 (P1) 双链文件存在    : [[文件名]] 双链先查文档所在目录、再回退全库（vault）索引，均找不到则告警悬空双链。
+                            2026-12-03 扩面：原实现只校验「含 日期-R号」的需求双链，知识库双链（如
+                            [[融资融券保证金可用余额与汇总合约口径规范]]）整类跳过、悬空无感知，现全部纳入。
+  R12(P1) Markdown 链接   : `[文案](路径.md)` 形式链接（相对/绝对/含 %20）逐一校验目标存在性；
+                            相对路径按文档所在目录解析，自动解码 %20、剥离 :行号 与 #锚点，跳过代码块内语法示例。
+                            2026-12-03 新增：原门禁只查 file://(R8) 与 [[双链]](R9)，标准 Markdown 相对
+                            链接是盲区——R2611230087 的 `../200_Knowledge/…`（少跳一级）死链因此在全绿下交付。
   R10(P0) 六段闭环交付    : 一需求背景/二需求内容/三技术实现/四需求矛盾审计/评审纪要/相关链接 六段必齐（2026-11-20 新增，
                             借鉴 universal-requirement-review「发送前强制检查」）；三技术实现需含（一）~（四）子小节；
                             标题下严禁「需求概要/元信息」引用块。缺任一即判定文档未达"可一次交付"冻结完整版。
+  R11(P1) 原文指纹锚点    : front matter 可选 source_hash（一、二章正文 sha256，锚点①，2026-12-03 新增）。
+                            无该字段=存量文档，静默跳过不阻断；有则校验 64 位 hex 格式并与当前一二章实际 hash 比对，
+                            不符告警「原文被改写/--force 未真正覆盖」。用 --emit-hash 计算写入值。
+                            防 R2609220085「本地二章被改写、--force 未真正覆盖」类错误。
 
 -- content-check 说明（2026-11-12 新增强化，防系统性幻觉）:
   * R7 依赖权威系统清单 /Volumes/Macintosh HD_Data/WorkBuddy/需求分析/rules-raw/system_list.csv（技能 P0#3 挂载，编码为 UTF-8）；
@@ -37,6 +48,7 @@ import re
 import sys
 import os
 import glob
+import hashlib
 import urllib.parse
 
 # 权威系统清单（技能 P0#3 挂载，2026-11-12 硬化绝对路径）：第一列=系统中文全称
@@ -66,6 +78,32 @@ FIXED_MARK = "→ 已修复（--fix）"
 def load(path):
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
+
+
+# R11 原文指纹锚点（锚点①，2026-12-03）：对「一、需求背景 + 二、需求内容」两章正文做 sha256，
+# 写入 front matter 的 source_hash。用途：证明一二章 100% 照搬平台原文、未被本地改写（P0#2）。
+# 定位：从「一、需求背景」标题到「三、技术实现」标题之前的全部正文（含两章标题行）。
+# 规范化：统一换行、剥行尾空白、去区间首尾空行——使 front matter 的 updated/status 等元数据变化
+# 以及无意义空行调整不触发误报，只有一二章正文实质变化才改变指纹。
+_CH1_RE = re.compile(r"^#{1,6}\s*(\*\*)?一、需求背景(\*\*)?\s*$", re.M)
+_CH3_RE = re.compile(r"^#{1,6}\s*(\*\*)?三、技术实现(\*\*)?\s*$", re.M)
+
+
+def source_chapters_fingerprint(text):
+    """返回 (hash_hex, chapter_text)。定位不到一二章返回 (None, None)。"""
+    m1 = _CH1_RE.search(text)
+    m3 = _CH3_RE.search(text)
+    if not m1 or not m3 or m3.start() <= m1.start():
+        return None, None
+    raw = text[m1.start():m3.start()]
+    # 规范化：统一换行 → 剥行尾空白 → 去首尾空行
+    lines = [ln.rstrip() for ln in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    norm = "\n".join(lines)
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest(), norm
 
 
 def parse_frontmatter(text):
@@ -124,6 +162,69 @@ def load_system_names():
 _SYS_TOKEN_RE = re.compile(r"[\u4e00-\u9fff]{2,50}系统(?:[（(][^）)]+[）)])?")
 
 
+# ---- R9/R12 链接存在性公共工具（2026-12-03 新增）----
+_FENCE_RE = re.compile(r"```.*?```|~~~.*?~~~", re.S)
+_INLINE_CODE_RE = re.compile(r"`[^`\n]{1,300}`")
+
+
+def strip_code_fences(text):
+    """剔除围栏代码块与行内代码：文档里常出现 `[示例](路径.md)` 之类的语法示例，
+    这类内容在 Obsidian/GFM 中本就不渲染为链接，不应判定为真链接。"""
+    return _INLINE_CODE_RE.sub("", _FENCE_RE.sub("", text))
+
+
+_VAULT_CACHE = {}
+_VAULT_SKIP = {".git", ".obsidian", ".trash", ".Codex", ".claudian", ".smart-env",
+               "node_modules", "__pycache__"}
+
+
+def vault_root(start_dir):
+    """向上寻找 vault 根（含 .obsidian 或 999_Meta 的目录），最多上溯 8 级。"""
+    d = os.path.abspath(start_dir)
+    for _ in range(8):
+        if os.path.isdir(os.path.join(d, ".obsidian")) or os.path.isdir(os.path.join(d, "999_Meta")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    return None
+
+
+def vault_md_index(root):
+    """构建（并缓存）vault 内 .md 的 relpath 集合与文件名主干集合，供双链全库解析。"""
+    if root in _VAULT_CACHE:
+        return _VAULT_CACHE[root]
+    rels, stems = set(), set()
+    for dp, dns, fns in os.walk(root):
+        dns[:] = [x for x in dns if x not in _VAULT_SKIP]
+        for f in fns:
+            if f.endswith(".md"):
+                rels.add(os.path.relpath(os.path.join(dp, f), root))
+                stems.add(f[:-3])
+    _VAULT_CACHE[root] = (rels, stems)
+    return _VAULT_CACHE[root]
+
+
+def resolve_wikilink(base_dir, target):
+    """按 Obsidian 语义解析 [[双链]]：先查文档同级目录，再回退全库索引。
+    支持 name / name.md / 子目录/name / 带别名 与 带 #标题 写法（调用前已剥离）。"""
+    if target.endswith(".md"):
+        target = target[:-3]
+    # 1) 同级目录（含 name*.md 前缀匹配，兼容历史「前缀命名」习惯）
+    if glob.glob(os.path.join(base_dir, target + "*.md")):
+        return True
+    root = vault_root(base_dir)
+    if not root:
+        return True  # 非 vault 环境，无法判定全库范围 → 不误报（宁漏不扰）
+    rels, stems = vault_md_index(root)
+    # 2) 全库：带路径的按后缀匹配，纯名字的按主干匹配
+    if "/" in target:
+        return any(r.endswith(target + ".md") for r in rels)
+    return target in stems
+
+
+
 def _extract_sys_tokens(text):
     """从评审纪要区域提取候选中文系统名 tokens（含「系统」且至少 2 个汉字前缀）。
     排除：评审纪要小节标题（REVIEW_ITEMS）、「无XXX」否定表达、泛称「系统」."""
@@ -134,6 +235,10 @@ def _extract_sys_tokens(text):
             continue
         if tok.startswith("无"):  # 如「无跨系统」「无涉及系统」
             continue
+        if re.search(r"(?:各|全|所有|相关)系统$", tok):
+            continue  # 泛称（各系统/为各系统/全系统/所有系统），非具体系统名
+        if tok == "交易系统":
+            continue  # 泛称「交易系统」（涵盖低延时/集中交易/异构柜台），非具体系统名
         out.add(tok)
     return out
 
@@ -267,7 +372,7 @@ def check_file(path, fix=False):
                 problems.append(("R4", "P0",
                                  f"预计上线日期之后存在多余内容行: {e}（严禁输出涉及系统等行）"))
 
-        # --- R5: 分点缩进（(N) 3 空格、① 8 空格）---
+        # --- R5: 分点缩进（(N) 3 空格、① 5 空格，2026-12-11 方案 B 定稿）---
         seg_a = seg_b = None
         for i, line in enumerate(seg_lines):
             if re.match(r"^\s*3\.", line) and "各系统改造功能" in line:
@@ -285,21 +390,27 @@ def check_file(path, fix=False):
                 r5_changed = True
             elif seg_a is not None and seg_a < i < (seg_b or len(seg_lines)):
                 c = CIRCLE_RE.match(line)
-                if c and c.group(1).count(" ") != 8:
-                    new_lines[i] = f"        {c.group(2)} {c.group(3)}"
+                if c and c.group(1).count(" ") != 5:
+                    new_lines[i] = f"     {c.group(2)} {c.group(3)}"
                     r5_changed = True
 
         if r5_changed:
             if fix:
                 problems.append(("R5", "P2",
-                                 "分点缩进已自动统一（(N) 分点 3 空格 / ① 功能点 8 空格）" + FIXED_MARK))
+                                 "分点缩进已自动统一（(N) 分点 3 空格 / ① 功能点 5 空格）" + FIXED_MARK))
             else:
                 problems.append(("R5", "P2",
-                                 "分点缩进不规范（(N) 分点应为 3 空格、① 功能点应为 8 空格），可用 --fix 自动修复"))
+                                 "分点缩进不规范（(N) 分点应为 3 空格、① 功能点应为 5 空格），可用 --fix 自动修复"))
 
         # --- 联动写回（R4 删行与 R5 缩进统一原子生效，2026-10-08 修复原只改内存不写盘 bug）---
         if fix and (r4_changed or r5_changed):
-            text2 = text[:start] + "\n".join(new_lines) + text[end:]
+            # 2026-12-07 修复：splitlines() 丢掉区间末尾换行，导致 "---" 与后文标题黏连（如 "---#### **相关链接**"）
+            region_text = text[start:end]
+            joined = "\n".join(new_lines)
+            tail_nl = region_text[len(region_text.rstrip("\n")):]
+            if tail_nl and not joined.endswith("\n"):
+                joined += tail_nl
+            text2 = text[:start] + joined + text[end:]
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text2)
 
@@ -331,9 +442,20 @@ def check_file(path, fix=False):
         prev = line
 
     # ---- R7 系统名门禁（P1，2026-11-12 内容级校验，依赖 system_list.csv）----
+    # 设计意图（P0#19）：仅校验「2. 改造范围」+「3. 各系统改造功能」两节出现的系统名；
+    # 2026-11-26 收窄扫描区域——原实现扫「整个评审纪要」，会把「5. 接口交互」正常引用的系统名
+    # （如「由低延时全局风控系统提供」「供集中清算系统取数」）误报为清单外，且与接口交互节
+    # 「系统A与系统B」模板语法冲突。现仅截取【改造范围 → 前端界面】区间内的这两节文本校验。
     if bounds is not None and "评审纪要" in text:
         start, end = bounds
         region = text[start:end]
+        # 截取第 2. 改造范围 到 4. 前端界面 之间（含改造范围与各系统改造功能两节）
+        m_r = re.search(r"\n(\s*)2\.\s*\*\*改造范围", region)
+        m_e = re.search(r"\n(\s*)4\.\s*\*\*前端界面", region)
+        if m_r:
+            seg_start = m_r.start()
+            seg_end = m_e.start() if m_e else len(region)
+            region = region[seg_start:seg_end]
         sys_names = load_system_names()
         if sys_names is not None:
             for tok in sorted(_extract_sys_tokens(region)):
@@ -357,22 +479,56 @@ def check_file(path, fix=False):
             problems.append(("R8", "P1",
                              f"file:// 链接指向不存在文件: {m.group(1)}（死链，需核对绝对路径）"))
 
-    # ---- R9 双链文件存在性（P1，2026-11-12 内容级校验）----
-    if bounds is not None:
-        start, end = bounds
-    else:
-        start, end = 0, len(text)
-    region = text[start:end]
+    # ---- R9 双链文件存在性（P1，2026-11-12 内容级校验；2026-12-03 扩面）----
+    # 2026-12-03 修两处盲区：
+    #  ① 原实现只扫「评审纪要」区间（bounds 止于「相关链接」标题），导致「相关链接」整节从不被扫描；
+    #  ② 原实现只校验「含 日期-R号」的需求双链，知识库双链整类跳过。
+    # 两者叠加后，R2611230087 相关链接里的 ../200_Knowledge 死链在门禁全绿下交付。现改为全文扫描。
     base = os.path.dirname(os.path.abspath(path))
-    for m in re.finditer(r"\[\[([^\]\|]+)", region):
+    scan = strip_code_fences(text)   # 代码块/行内代码内的示例链接语法不算真链接
+    for m in re.finditer(r"(?<!!)\[\[([^\]]+?)\]\]", scan):
         name = m.group(1).strip()
-        if not name or not re.search(r"\d{8}-R\d", name):
-            continue  # 仅校验含日期-R号 命名的双链（多为需求文档双链）
-        # 具体文件名可能是 name.md 或 name（前缀），在文档所在目录找 name*.md
-        hits = glob.glob(os.path.join(base, name + "*.md"))
-        if not hits:
-            problems.append(("R9", "P1",
-                             f"双链 [[{name}]] 在 {os.path.basename(base)}/ 下找不到对应 .md 文件（悬空双链）"))
+        if not name:
+            continue
+        # 跳过 ![[...]] 图片/附件嵌入
+        # 2026-12-03 扩面：原实现只校验「含 日期-R号」的需求双链，把知识库双链（如
+        # [[融资融券保证金可用余额与汇总合约口径规范]]）整类跳过 —— 这类链接悬空同样无感知。
+        # 现按 Obsidian 语义解析：先查文档所在目录，再回退全库（vault）索引。
+        target = name.split("|")[0].split("#")[0].strip()
+        if not target:
+            continue
+        if re.search(r"\.(png|jpe?g|gif|svg|webp|pdf|xlsx?|docx?|pptx?|zip|txt|csv)$", target, re.I):
+            continue  # 附件/图片双链不在本规则范围（R8/file 与 R12/md 各管一类）
+        if resolve_wikilink(base, target):
+            continue
+        problems.append(("R9", "P1",
+                         f"双链 [[{target}]] 在 {os.path.basename(base)}/ 及全库均找不到对应 .md 文件（悬空双链）"))
+
+    # ---- R12 Markdown 链接存在性（P1，2026-12-03 新增）----
+    # 历史缺口（2026-12-03 R2611230087 实际踩中）：原门禁只查 file://（R8）与 [[双链]]（R9），
+    # 对 `[文案](相对/绝对路径.md)` 这类标准 Markdown 链接完全无校验，导致
+    # `../200_Knowledge/xxx.md`（少跳一级）死链在门禁全绿的情况下交付出去。
+    # 现统一校验：相对路径按文档所在目录解析、绝对路径直查、%20 自动解码、剥离 :行号 伪影。
+    for m in re.finditer(r"(?<!!)\[([^\]\n]*)\]\(([^)\s]+)\)", scan):
+        raw = m.group(2).strip()
+        if raw.startswith("<") and raw.endswith(">"):
+            raw = raw[1:-1]
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:", raw):
+            continue  # http/https/mailto 等外部协议，不校验
+        if raw.startswith("#"):
+            continue  # 纯锚点
+        target = urllib.parse.unquote(raw)
+        target = re.sub(r":\d+$", "", target)     # 剥离 :行号
+        target = target.split("#")[0].strip()      # 剥离锚点
+        if not target:
+            continue
+        full = target if os.path.isabs(target) else os.path.normpath(os.path.join(base, target))
+        if not os.path.exists(full):
+            hint = ""
+            if not os.path.isabs(target) and target.startswith("../"):
+                hint = "（相对路径层级疑似少跳一级，注意文档位于 100_Projects/需求分析/ 时引用库根需 ../../）"
+            problems.append(("R12", "P1",
+                             f"Markdown 链接指向不存在文件: {raw} → 解析为 {full}{hint}"))
 
     # ---- R10 六段闭环交付完整性（P0，2026-11-20 新增，借鉴 universal-requirement-review「发送前强制检查」）----
     # 校验文档是否达到"可一次交付"的六段完整闭环：一需求背景/二需求内容/三技术实现/四需求矛盾审计/
@@ -407,16 +563,51 @@ def check_file(path, fix=False):
         if re.search(r"^\s*>\s*\*\*需求(?:编号|来源)\*\*", after_title, re.M):
             problems.append(("R10", "P0", "标题下存在「需求概要/元信息」引用块（三道硬约束 2，应删除）"))
 
+    # ---- R11 原文指纹锚点（P1，2026-12-03 新增，锚点①）----
+    # source_hash 为选填：存量文档无该字段 → 静默跳过（不阻断，避免全库误报）；
+    # 声明了则校验 64 位 hex 且与当前一二章正文实际 hash 比对，不一致=原文被改写/
+    # --force 未真正覆盖（P0#2）。值用 --emit-hash 计算。--fix 不自动改写 source_hash，
+    # 因其正确值须由平台原文决定，脚本无权用「本地当前内容」覆盖基线。
+    m_sh = re.search(r"^source_hash:\s*\"?([^\"\n]+?)\"?\s*$", text, re.M)
+    if m_sh:
+        declared = m_sh.group(1).strip()
+        actual_hash, _ = source_chapters_fingerprint(text)
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", declared):
+            problems.append(("R11", "P1",
+                             f"source_hash 格式非法: {declared[:24]}…（应为 64 位 sha256 hex，用 --emit-hash 生成）"))
+        elif actual_hash is None:
+            problems.append(("R11", "P1",
+                             "已声明 source_hash 但未能定位「一、需求背景 / 三、技术实现」章节，无法校对指纹"))
+        elif declared.lower() != actual_hash.lower():
+            problems.append(("R11", "P1",
+                             f"source_hash 与当前一、二章正文不符（声明 {declared[:12]}… / 实际 {actual_hash[:12]}…）"
+                             "——原文可能被本地改写或 --force 未真正覆盖平台原文（P0#2），请核对；"
+                             "确认无误后用 --emit-hash 重算写回"))
+        # 一致 → 无声通过
+
     return problems
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     fix = "--fix" in sys.argv
+    emit_hash = "--emit-hash" in sys.argv
     if len(args) < 1:
         print(__doc__)
         sys.exit(2)
     target = args[0]
+
+    # --emit-hash：输出一、二章正文 sha256，供写入 front matter source_hash（锚点①）
+    if emit_hash:
+        if not os.path.isfile(target):
+            print(f"[IO] 文件不存在: {target}")
+            sys.exit(2)
+        h, _ = source_chapters_fingerprint(load(target))
+        if h is None:
+            print("[R11] 未能定位「一、需求背景 / 三、技术实现」章节，无法计算指纹")
+            sys.exit(2)
+        print(h)
+        sys.exit(0)
     files = []
     if os.path.isdir(target):
         for root, _, fs in os.walk(target):
@@ -444,6 +635,12 @@ def main():
                 print(f"  [{rule} {level}] {desc}")
         else:
             print(f"== {display} == 全部通过 ✓")
+        if len(files) == 1:
+            txt = load(path)
+            has_tax_tag = bool(re.search(r"tags:\s*\[[^\]]*\/[^\]]*\]", txt))
+            has_candidate = "🔖 沉淀候选" in txt
+            if not has_tax_tag and not has_candidate:
+                print("  [WIKI INFO] 钩子 B 提示：未含 一级/二级 业务标签与「🔖 沉淀候选」；若本次产出跨需求通用规则，请在 tags 与四章前补充（单点事实可忽略）。")
     sys.exit(0 if all_pass else 1)
 
 

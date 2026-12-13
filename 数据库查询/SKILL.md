@@ -166,16 +166,16 @@ DB_PASSWORD='***' $PY $S --profile dys95 --search-field err
 ```
 $ query_schema.py --profile dys95 --table tradingdb.t_order_status
 tradingdb.t_order_status (25 字段)
-| 字段 | 类型 | 长度 | 键 | 允许空 | 注释 |
+| 字段 | 说明 | 类型 | 长度 | 键 | 允许空 |
 | --- | --- | --- | --- | --- | --- |
-| ex_err_msg | varchar | 128 | | NO | 错误原因描述 |
-| key_error_msg | varchar | 512 | | YES | 错误信息 |
-| key_error_code | varchar | 64 | | YES | 错误代码串 |
-| reject_reason_code | int | | | YES | 拒绝原因代码 |
-| ord_rej_reason | varchar | 255 | | YES | 订单拒绝原因 |
+| ex_err_msg | 错误原因描述 | varchar | 128 | | NO |
+| key_error_msg | 错误信息 | varchar | 512 | | YES |
+| key_error_code | 错误代码串 | varchar | 64 | | YES |
+| reject_reason_code | 拒绝原因代码 | int | | | YES |
+| ord_rej_reason | 订单拒绝原因 | varchar | 255 | | YES |
 ...
 
-📊 数据样例（1 条）：   ← 精确 库.表 查询默认自动附带，直观看到真实字段值
+📊 数据样例（3 条）：   ← 精确 库.表 查询默认自动附带 3 条，直观看到真实字段值
 | 字段 | 值 |
 | --- | --- |
 | busidate | 20261105 |
@@ -183,6 +183,38 @@ tradingdb.t_order_status (25 字段)
 | nodeid | 0000 |
 ...
 ```
+
+### 1.3.1 输出规范 · 关键字段自动同步数据字典（P1 强制）
+
+`--table` 输出表结构 + 样例后，**凡命中枚举/状态/类型类关键字段，必须同步用 `--dict` 查询并展示字典对照**，让结果开箱即用，用户无需再追问"这个值是什么"。
+
+**触发识别（字段名特征）**：`*status` / `*type` / `*kind` / `direct` / `flag` / `way` / `market` / `side` / `bsflag` / `*code`(当说明列为空或离散值) / 以及说明列写了"0-…，1-…"这类内联枚举的字段。
+
+**执行步骤**：
+1. 先 `--table 库.表` 出结构 + 3 条样例，从字段列表挑出枚举类字段；
+2. 对每个枚举字段，按系统字典规则用 `--dict` 查分类（见 1.4）：
+   - **dys**：用说明列里的分类名（如 `BusinessType`/`Side`），没有则按字段名猜 `--dict <FieldName>`（大小写不敏感模糊）；
+   - **jzqs**：从样例值反查——样例是数字（如 64303 两融信用状态用 `--dict 64303`）、字母（如 creditdebtstype=a 用 `--dict 信用负债类型`）、或分类名关键词；
+   - **jzjy/cszx**：`--dict <dictitem>`（先精确）或 `--dict <分类名关键词>`。
+3. 把字典结果以**「枚举对照表」**形式并排展示在表结构/样例之后，并对每条样例的关键枚举字段做**值→含义内联注释**（如 `creditdebtstype=1（锁券占用费）`）。
+
+**输出示例**（两条样例行的关键字段值已内联翻译）：
+
+```
+node.node_logcreditdebts (31 字段)  …
+| creditdebtstype | 信用负债类型 | char | 1 |  | NO |   ← 命中枚举字段，自动触发字典
+| fundeffect      | 资金发生额   | decimal 22,4 |  |  | NO |
+   …
+📊 数据样例（3 条）
+| creditdebtstype       | direct      | fundeffect | remark         |
+| 1（锁券占用费）       | 0（增加）   | 397.87     | 锁券占用费计息 |
+
+📖 关联字典
+· creditdebtstype（信用负债类型）：1=锁券占用费 2=锁券逾期占用费 a=融资负债本金 b=融券负债市值 …
+· direct（发生方向）：0=增加 1=偿还 2=减免调整
+```
+
+> 原则：**能查绝不猜**——字典里查得到就同步展示；查不到（如字段无对应字典分类）才如实标注"未找到字典，需业务确认"，不臆造枚举含义。
 
 ### 1.4 字段值字典查询（`--dict` / `--dict-list` / `--dict-bsflag`）
 

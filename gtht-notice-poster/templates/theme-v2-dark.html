@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=800, initial-scale=1.0">
+  <title>宣介长图海报</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 800px; margin: 0 auto; color: #333; -webkit-font-smoothing: antialiased;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(180deg, #09378C 0%, #1355CA 40%, #0A3993 100%);
+    }
+    .poster-container { width: 800px; display: flex; flex-direction: column; min-height: 100vh; }
+
+    /* 顶部 Logo 栏 (1:1 原图Header) */
+    .top-logo-bar {
+      background: #FFFFFF; height: 64px; padding: 0 28px; display: flex; align-items: center;
+      justify-content: flex-start; border-bottom: 2px solid #0052CC;
+    }
+    .logo-left { display: flex; align-items: center; gap: 10px; }
+    .logo-text-group { display: flex; flex-direction: column; }
+    .zh-title { font-size: 19px; font-weight: 900; color: #003399; letter-spacing: 0.5px; line-height: 1.1; }
+    .en-title {
+      font-size: 8px; font-weight: 700; color: #555555; letter-spacing: 0.6px;
+      font-family: Arial, sans-serif; margin-top: 2px; transform: scale(0.95); transform-origin: left center;
+    }
+    .divider-line { width: 1px; height: 24px; background: #B0C8E8; margin: 0 6px; }
+    .dept-title { font-size: 15px; font-weight: 800; color: #0052CC; letter-spacing: 0.5px; }
+
+    /* Header 头部区 */
+    .header-section { text-align: center; padding: 34px 28px 24px 28px; }
+    .tag-highlight {
+      display: inline-block; background: #FFC000; color: #000000; font-weight: 800; font-size: 13px;
+      padding: 4px 18px; border-radius: 20px; margin-bottom: 14px; letter-spacing: 1px;
+    }
+    .main-title { color: #FFFFFF; font-size: 36px; font-weight: 900; letter-spacing: 1px; line-height: 1.35; margin-bottom: 12px; }
+    .sub-title { color: rgba(255, 255, 255, 0.88); font-size: 15px; letter-spacing: 1px; }
+    .content-padding { padding: 0 40px; }
+
+    .card {
+      background: #FFFFFF; border-radius: 14px; padding: 22px 26px; margin-bottom: 24px;
+      box-shadow: 0 8px 20px rgba(0, 20, 60, 0.18);
+    }
+
+    /* 重磅发布卡片：四行结构 */
+    .alert-card { text-align: center; padding: 30px 20px 28px 20px; }
+    .alert-card .alert-title { font-size: 32px; font-weight: 900; color: #0B378E; letter-spacing: 2px; margin-bottom: 12px; }
+    .alert-card .alert-sub { font-size: 23px; font-weight: 800; color: #0B378E; margin-bottom: 12px; }
+    .alert-card .alert-action { font-size: 24px; font-weight: 900; color: #E60012; letter-spacing: 1px; margin-bottom: 8px; }
+    .alert-card .alert-date { color: #E60012; font-size: 17px; font-weight: 800; letter-spacing: 1px; }
+
+    /* 一级栏目条 */
+    .section-banner {
+      background: linear-gradient(135deg, #1B4C9B 0%, #2E6EC9 100%); color: #FFFFFF;
+      font-size: 20px; font-weight: 800; text-align: center; padding: 15px 20px; border-radius: 12px;
+      margin-bottom: 24px; box-shadow: 0 5px 12px rgba(0,10,40,0.25); letter-spacing: 2px;
+    }
+    .paragraph-text { font-size: 15px; line-height: 1.85; color: #333333; }
+    .paragraph-text strong { color: #1B5FC0; font-weight: 800; }
+    .footnote { font-size: 12.5px; color: #8A8A8A; margin-top: 12px; line-height: 1.6; }
+
+    /* 二级模块卡 */
+    .subsection-card {
+      background: #FFFFFF; border-radius: 14px; margin-bottom: 24px; overflow: hidden;
+      box-shadow: 0 6px 18px rgba(0, 20, 60, 0.18);
+    }
+    .subsection-header {
+      background: linear-gradient(135deg, #3B84DE 0%, #1E56B8 100%); color: #FFFFFF;
+      padding: 12px 20px; font-size: 19px; font-weight: 800; display: flex; align-items: center;
+      gap: 14px; letter-spacing: 1px;
+    }
+    .icon-chip {
+      width: 40px; height: 40px; flex-shrink: 0; background: rgba(255, 255, 255, 0.22);
+      border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px;
+    }
+    .subsection-body { padding: 22px 26px; }
+
+    /* 悬挂缩进编号列表 */
+    .list-item { display: flex; gap: 6px; font-size: 15px; line-height: 1.85; margin-bottom: 12px; }
+    .list-item:last-child { margin-bottom: 0; }
+    .list-item .num { color: #1B5FC0; font-weight: 800; flex-shrink: 0; }
+    .list-item .body { flex: 1; color: #333333; }
+    .list-item .body b { color: #1A1A1A; font-weight: 800; }
+    .list-item .body strong { color: #1450A0; font-weight: 800; }
+    .list-item .body .red { color: #E60012; font-weight: 800; }
+    .sub-item { display: flex; gap: 6px; font-size: 14.5px; line-height: 1.8; margin: 8px 0 8px 26px; }
+    .sub-item .num { color: #1B5FC0; font-weight: 800; flex-shrink: 0; }
+    .sub-item .body { flex: 1; color: #333333; }
+    .sub-item .body b { color: #1B5FC0; font-weight: 800; }
+
+    /* 字典/参数说明框（兼容） */
+    .dict-note {
+      margin-top: 12px; padding: 12px 15px; background: #F4F9FF; border: 1px solid #CFE3FF;
+      border-radius: 8px; font-size: 14px; color: #24527A; line-height: 1.8;
+    }
+    .dict-note b { color: #1B5FC0; }
+
+    /* 注意提示框 */
+    .notice-box {
+      background: #FFF7E0; border-left: 5px solid #F5A623; border-radius: 8px; padding: 13px 16px;
+      margin-top: 14px; font-size: 14px; line-height: 1.75; color: #B03A2E;
+    }
+    .notice-box .notice-label { color: #D35400; font-weight: 800; }
+
+    /* 新旧对比表 */
+    .vs-table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+    .vs-table th, .vs-table td {
+      border: 1px solid #E3E9F2; padding: 12px 14px; font-size: 14px; line-height: 1.7;
+      text-align: left; vertical-align: top; width: 50%;
+    }
+    .vs-table th { font-weight: 800; text-align: center; font-size: 15px; }
+    .vs-table th.col-old { background: #FBE9DC; color: #C05621; }
+    .vs-table th.col-new { background: #D6E4F7; color: #1F4E9C; }
+    .vs-table td.col-old { background: #FFFFFF; color: #333333; }
+    .vs-table td.col-new { background: #EFF5FC; color: #333333; }
+
+    /* 深蓝 Footer 通栏 */
+    .footer-bar {
+      margin-top: auto; background: #0A2F66; color: rgba(255, 255, 255, 0.88);
+      text-align: center; font-size: 13px; letter-spacing: 0.5px; padding: 18px 28px; line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <div class="poster-container">
+    <div class="top-logo-bar">
+      <div class="logo-left">
+        <svg width="34" height="24" viewBox="0 0 90 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M45 0L85 30L45 60L5 30L45 0Z" fill="#0052CC"/>
+          <path d="M45 0L45 60L5 30L45 0Z" fill="#003399"/>
+          <path d="M45 0L65 30L45 60L45 0Z" fill="#52B2FF"/>
+        </svg>
+        <div class="logo-text-group">
+          <div class="zh-title">国泰海通证券</div>
+          <div class="en-title">GUOTAI HAITONG SECURITIES</div>
+        </div>
+        <div class="divider-line"></div>
+        <div class="dept-title">技术研发部 · 交易结算业务创新组</div>
+      </div>
+    </div>
+
+    <div class="header-section">
+      <!-- <div class="tag-highlight">【可选高亮标签】</div> -->
+      <h1 class="main-title">【工程/改造主标题】</h1>
+      <p class="sub-title">市场交互变动 · 市场重点关注 · 技术实施建议</p>
+    </div>
+
+    <div class="content-padding">
+      <div class="card alert-card">
+        <div class="alert-title">重磅发布</div>
+        <div class="alert-sub">【改造副标题】</div>
+        <div class="alert-action">【核心上线动作】</div>
+        <div class="alert-date">（【2026年9月21日正式实施】）</div>
+      </div>
+
+      <div class="section-banner">涉及改造系统</div>
+      <div class="card">
+        <div class="paragraph-text">
+          本次改造共覆盖 <strong>【N】套系统</strong>，主要包括：<strong>【系统A】</strong>、<strong>【系统B】</strong>、<strong>【系统C】</strong>。
+        </div>
+        <div class="footnote">* 以上为主要涉及改造系统，其余相关系统按分工推进实施。</div>
+      </div>
+
+      <div class="section-banner">市场交互变动</div>
+      <div class="subsection-card">
+        <div class="subsection-header"><span class="icon-chip">🛡</span>（一）【模块标题】</div>
+        <div class="subsection-body">
+          <div class="list-item"><span class="num">1.</span><span class="body"><b>【要点短语】：</b>【说明文字】</span></div>
+          <div class="sub-item"><span class="num">(1)</span><span class="body"><b>【子项标题】</b> — 【子项说明】</span></div>
+          <div class="notice-box"><span class="notice-label">注意：</span>【生效时间/例外提示】</div>
+        </div>
+      </div>
+
+      <div class="subsection-card">
+        <div class="subsection-header"><span class="icon-chip">➕</span>（二）【新旧对比模块】</div>
+        <div class="subsection-body">
+          <table class="vs-table">
+            <tr><th class="col-old">原系统/原规则</th><th class="col-new">新系统/新规则</th></tr>
+            <tr><td class="col-old">【原逻辑】</td><td class="col-new">【新逻辑】</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <div class="section-banner">技术实施建议</div>
+      <div class="subsection-card">
+        <div class="subsection-header"><span class="icon-chip">ℹ️</span>（三）关键实施建议</div>
+        <div class="subsection-body">
+          <div class="list-item"><span class="num">1.</span><span class="body"><b>【建议短语】：</b>【实施说明】</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="footer-bar">以上内容供内部参考，具体业务规则以【交易所】及公司正式制度文件为准。</div>
+  </div>
+</body>
+</html>

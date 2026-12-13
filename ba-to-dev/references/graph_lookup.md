@@ -60,9 +60,25 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
 * **GRC / cszx 图谱库**：CBM 图谱统一存于 `~/.cache/codebase-memory-mcp/`（GRC=`Volumes-Macintosh-HD_Data-Project-grc.db`，cszx=`jygl_sys_cszx.db`，与 jzjy/dys/jzqs 同机制），项目目录 `.code-review-graph/graph.db` 不存在。
 
 ### 第三优先级：定向 grep 兜底 (带熔断)
+* **🚨 首选内置 grep 工具（ripgrep），不要用 shell `grep -r` 全仓（2026-12-07 实测）**：
+
+  | 方式 | jzjy 全仓搜 `sellmatchqty` | dys 全仓搜 `qty_traded` | 备注 |
+  | :--- | :-: | :-: | :--- |
+  | shell `grep -rl --exclude-dir=.svn` | **48.7s** | **24.1s** | 无 `--exclude-dir` 时命中首屏全是 `.svn/pristine/*.svn-base` 副本，更慢且需人工剔重 |
+  | 内置 `grep` 工具（ripgrep） | **<1s** | **<1s** | 自动跳过 `.svn`/`.git` 隐藏目录，`include` 限定类型，直接返回 `文件:行号:内容` 可直接引用 |
+
+  **结论：源码检索一律先调内置 `grep` 工具（`pattern` + `path` + `include`），命中不足再考虑 shell grep 兜底**；≈50× 提速，且免了「副本行号误写进文档」的返工风险。
+* **定向优先于全仓**：已知域时优先 `spbsrc/server/proc`、`lbmdll`、`gw_impl/agw/code` 等子目录，秒级返回。
 * 限定单词边界：`grep -E "(^|[^A-Za-z0-9_])KEYWORD([^A-Za-z0-9_]|$)"`
 * 编码感知：GBK 源码中文需转码，英文符号直接搜；
 * **5秒超时熔断**：超过 5s 未返回即降级为「未定位到精确代码，待研发确认」，严禁阻塞产出。
+* **🚨 必带两参数（2026-12-07 R2612040089 实测教训）**：全仓 grep **必须**加 `--exclude-dir=.svn` 与 `--include` 限定类型，否则：
+  - 不加 `--exclude-dir=.svn` → jzjy 3.5G 仓库命中**首屏全是 `.svn/pristine/*.svn-base` 二进制副本**（同一份 SQL 在 pristine 里被命中 8 次、真源只 1 次），既要人工剔重、又把耗时从秒级拉到分钟级（本轮因此两次被迫转后台、白等 2 轮）；
+  - 不加 `--include=*.cpp --include=*.h --include=*.sql --include=*.xml` → 扫进 `.db`/`.zip`/二进制，同样拖慢且无价值。
+  - 标准写法：`grep -rln --exclude-dir=.svn --include=*.cpp --include=*.h --include=*.sql "KEYWORD" <仓库路径>`
+  - 命中后**优先看 `spbsrc/` 真源**、忽略 `spbsrc_uat/`（UAT 副本）与 `.svn/pristine/`（版本库副本），避免把副本行号写进文档。
+
+
 
 ---
 
@@ -235,11 +251,39 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
 | 融券高流通市值兜底 | jzqs | `CalAmtBacktoFrz` / `CalAmtBack` | DealCredit.cpp | R2611050089 |
 | 日间高流通剩余市值 | jzqs | `m_dbExteffectamt` / `FBG3` | DealCredit.cpp | R2611050089 |
 
+### 两融-融资保证金比例（监管逆周期调节）
+
+| 业务概念 | 系统域 | 代码符号/参数/字段（首查关键词） | 源码文件/表名 | 沉淀来源 |
+| :--- | :--- | :--- | :--- | :--- |
+| 公司默认融资保证金比例 100%→80% | dys/jzjy | `124305/124306`（信用保证金比例设置/查询）；参数字段 `marginratefund` | 表 `creditmargin`(jzjy_creditmargin)；参数中心文件 `S05` | R2611240098 |
+| 客户个性化保证金比例 | dys/jzqs | `124728/124729`(新) / `124381/124382`(旧)；`Marginratefund` | 表 `node_custdepositcfg`（`marginratefund`/`marginratestk`）；集中清算 `400000500026/027` | R2611240098 |
+| 客户保证金比例模板 | dys | `124381/124382`；文件 `S09` | 表 `custtargetmodel` | R2611240098 |
+| 保证金可用余额 ⑦ 项 | dys | `⑦=Σ融资买入金额×融资保证金比例`（保持现有逻辑不变） | R2603310051 已固化口径 | R3310051+R2611240098 |
+| 排除：无委托清算存量迁移 | jzqs | 集中清算批量改存量融资合约保证金比例（他组） | — | R2611240098 |
+| 存量两步调整规则（集中清算主改造） | jzqs | ①无个性化客户→仅调未了结、剔除个性化客户（xls清单）、≤0.8不调、非融资标的不调、按【融资保证金比例调整证券明细】清单生效；②再按【个性化融资保证金比例调整客户明细】将指定客户全部未了结合约设清单指定值 | 集中清算系统（他组·主改造） | R2611240098-V.3 |
+
 ### 委托表合约编号承载
 
 | 业务概念 | 系统域 | 代码符号/字段（首查关键词） | 源码文件/表名 | 沉淀来源 |
 | :--- | :--- | :--- | :--- | :--- |
 | 委托表合约编号复用 | jzjy/dys/jzqs | `bankfrzsno` | orderrec / t_order / node_orderrec | R2609160118 |
+
+### 成交汇总 / 卖券还款口径（2026-12-07 R2612040089 沉淀）
+
+| 业务概念 | 系统域 | 代码符号/字段/功能号（首查关键词） | 源码文件/表名 | 沉淀来源 |
+| :--- | :--- | :--- | :--- | :--- |
+| 当日成交汇总-按个股（集中交易） | jzjy | 功能号 `411538`；存储过程 `up_perqrymatchdetailForHNW` | server/proc/add_per_proc.sql:4886-4995 | R2612040089 |
+| 当日成交汇总-按买卖方向 / 按市场 | jzjy | `410516` / `411537` / `410970`(含港股通) | add_per_proc.sql | R2612040089 |
+| 当日成交汇总-按信用交易摘要 | jzjy | `420516`；存储过程 `up_perqrycrmatchsum` | add_per_proc.sql:3302-3400 | R2612040089 |
+| 卖出成交数量（汇总字段） | jzjy | `sellmatchqty`（买入 `buymatchqty`、金额 `sellmatchamt`/`netbuymatchamt`） | add_per_proc.sql:4936-4937、4976-4977 | R2612040089 |
+| 买卖方向白名单聚合 | jzjy | `bsflag in ('0S','0f','0g','0h','0i','0j','0r','1s','3e','3f','3g','3h')`（买入侧 `0B','0a'...'3d'`） | add_per_proc.sql:4934-4937 | R2612040089 |
+| **卖券还款（信用交易摘要）** | jzjy/dys | **`creditdigestid='u'`**（字典 `Exyjyzy`）；结算常量 `D_SETT_XYJY_MQHK 221203`；**买卖类别 `Emmlb` 无此项、`ZZ`=直接还款** | lbmdll/GeneralBus/digest.h:1948；run.dbo.match.creditdigestid | R2612040089 |
+| 当日成交汇总（低延时） | dys | `7301764`(按个股) / `7301726`(按买卖方向) / `7390727`(信用版, `collect_type` 控摘要维度)；应答 `7401764` / `7490727` | gw_impl/agw/code/.../V2/*trade_security_collect* | R2612040089 |
+| 低延时成交汇总结果组包 | dys | `PktExternalQueryResultTradeSecurityCollectV2Processor`；字段 `sell_total_qty_traded`/`buy_total_qty_traded`/`sell_total_value_traded`；聚合源 `p->trade_collect_array`（**仅搬运，不含计算**） | gw_impl/agw/code/internal_message_processor/V2/pkt_external_query_result_trade_security_collect_processor_v2.cpp:92-95 | R2612040089 |
+| 低延时查询下发通道 | dys | `GetChannelUnsafe("QueryGwQe")` | gw_impl/agw/code/external_message_processor/V2/agw_msg_ext_query_trade_security_collect_processor_v2.cpp:34 | R2612040089 |
+
+> **首查陷阱（R2612040089 实测）**：`grep 7301764` 在 dys 源码 **0 命中**（功能号→查询映射在配置/服务治理侧，不在代码），**不能据此判「无改造点」**；同理业务中文「成交汇总」只能命中 AGW + dxs + adapter.xml，命中不到聚合实现。查低延时成交汇总聚合必须走「功能号 → fwzl 接口 → 上游通道 → 内部查询引擎」链路，或直接查 df/fwzl 配置。
+
 
 > **扩展规则**：本表未覆盖的业务概念，按以下顺序首查：
 > 1. 从需求原文提取**英文功能号**（如 `121315`）→ §7 兜底链 L1.5 功能号注册表反查
@@ -247,3 +291,9 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
 > 3. 业务中文 → `search_graph --query <中文>` （命中率低但仍需尝试）
 > 4. §7 兜底链完整执行（L1.5 → grep → CBM 换词 → sqlite 直连）
 > 5. 定位到新代码符号后追加到本表
+
+> **🔁 回填纪律（2026-11-23 固化，结合工程复盘 CBM 提速）**：本表的"持续积累"是**硬性执行项，不是可选项**，否则下次同类需求首查仍是 0 命中重启 fallback，CBM 从低估命中率重新爬升。
+> - **触发点（任一即回填）**：① 本次溯源新定位到的代码符号／字段／表名（区别于 §8 已有行）；② fallback 链中由 grep / sqlite / funcid 找到的首查未命中的符号；③ 用户澄清给出的英文符号（并入 `KEYWORD_MAP`）。
+> - **回填内容**：`业务概念 | 系统域 | 代码符号/字段 | 源码文件/表名 | 沉淀来源(R号)`，来源必填 R 号以追溯。
+> - **落盘时机**：本需求文档落盘**同时**追加本表（同一轮完成，不滞后到"以后有空再说"）。
+> - **收益**：CBM 首查命中率是本技能最大提速杠杆（单次 search_graph 30~120s），每回填一行即消一次后续 fallback（每次 30~120s）。

@@ -85,6 +85,20 @@ WHERE dictitem='<字典项>' AND LTRIM(RTRIM(subitem))=LTRIM(RTRIM('<参数编�
 ```
 **用途**：把代码/表中的编码翻译成业务可理解的中文名，写入评审纪要/技术实现时用业务语言表达。
 
+> **⚡ 合并查询（2026-12-07 R2612040089 实测：dbq 单次往返 0.48s，10+ 次串行是纯浪费）**：多字典/多编码一次查完，用 `UNION ALL` 或 `IN` 收敛到 1~2 条 SQL：
+>
+> ```sql
+> -- 一次拿全：多次字典索引 + 多个字典项取值（列名对齐后 UNION ALL）
+> SELECT 'idx' AS src, dictitem, itemname AS val, CAST(validlen AS varchar(8)) AS extra FROM run.dbo.dictindex
+> WHERE itemname LIKE '%买卖%' OR itemname LIKE '%摘要%' OR itemname LIKE '%业务类别%'
+> UNION ALL
+> SELECT 'val', dictitem, subitem + '=' + subitemname, '' FROM run.dbo.dictvalue
+> WHERE dictitem IN ('Emmlb','Exyjyzy') ORDER BY src, dictitem, val;
+> ```
+>
+> **铁律**：`dictindex` 列名是 `dictitem/itemname/validlen`，`dictvalue` 列名是 `dictitem/subitem/subitemname`——**不是 `dictcode/dictname`**（R2612040089 因此连报 2 次 "Invalid column name"，白耗 2 轮）。首查不确定列名时，先 `SELECT TOP 3 * FROM run.dbo.dictvalue WHERE dictitem='<已知项>'` 一次看清 6 列，别逐个列名试错。
+
+
 ### 模式④：影响分析（代码 WHERE 多参数 → 关联表）
 ```sql
 SELECT <编码字段>, COUNT(*) FROM <库>.<表名> GROUP BY <编码字段> ORDER BY <编码字段>;
