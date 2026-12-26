@@ -142,25 +142,46 @@ def render_fragment(snap):
     groups = r["groups"]
     bars_data = [(g["version"], g["demands"]) for g in groups]
     mx = max(v for _, v in bars_data) or 1
+    def short_ver(v):
+        # 版本标签去掉年份前缀防止窄柱标签换行（排序已在 compute 按原名完成，不受影响）
+        return v.replace("2026", "") if v.startswith("2026") else v
+
     bars = "".join(
         f'<div class="q3bar-col"><div class="q3bar-num">{v}</div>'
         f'<div class="q3bar" style="height:{v / mx * 150:.0f}px;background:'
         f'{BLUE if i < 2 else (SOFT if i < 4 else GREY)};"></div>'
-        f'<div class="q3bar-lab">{lab}</div></div>'
+        f'<div class="q3bar-lab">{short_ver(lab)}</div></div>'
         for i, (lab, v) in enumerate(bars_data))
 
-    groups_txt = "、".join("%s %d" % (g["version"], g["demands"]) for g in groups)
+    # 左图：全年受理需求趋势（2026-12-12 减字增图规范：双图并排；Q4 进行时红色虚线框标示）
+    quarters = y["quarters"]
+    qmx = max(quarters.values()) or 1
+    qbars_html = "".join(
+        ('<div class="q3bar-col"><div class="q3bar-num" style="color:%s;">%d</div>'
+         '<div class="q3bar" style="height:%.0fpx;background:linear-gradient(180deg,%s,#e57373);'
+         'border:1.5px dashed #b71c1c;"></div><div class="q3bar-lab">Q4(进行时)</div></div>'
+         % (RED, v, v / qmx * 150, RED)) if k == "Q4" else
+        ('<div class="q3bar-col"><div class="q3bar-num">%d</div>'
+         '<div class="q3bar" style="height:%.0fpx;background:%s;"></div>'
+         '<div class="q3bar-lab">%d %s</div></div>'
+         % (v, v / qmx * 150, SOFT if i == 0 else BLUE, snap["year"], k))
+        for i, (k, v) in enumerate(quarters.items()))
+    q4_label = " / ".join("%s%d" % (lab, v) for lab, v in a["by_month_label"])
+
     frag = f"""<div class="q3kpi-wrap">
   <div class="q3kpi-sub">吴进（125360） · 数据来源：个人驾驶舱 / 需求集合大宽表　|　本季 {snap['range'][0].replace('-', '.')[:7]} ~ {snap['range'][1].replace('-', '.')[:7]}、全年 {snap['year']}-01 ~ {snap['year']}-12　|　<b>数据截至 {date}，四季度为进行时（非终值）</b></div>
   <div class="q3kpi-grid">{kpi_html}</div>
-  <div class="q3kpi-charts" style="grid-template-columns:1fr;">
+  <div class="q3kpi-charts" style="grid-template-columns:1fr 1.4fr;gap:14px;">
     <div class="q3kpi-panel">
-      <div class="q3p-title">版本排期交付分布 <span>去重需求数 · 分组求和 {r['group_sum']}，跨版本重复 {r['cross_dup']} → {r['delivered']} · 数据截至 {date}</span></div>
+      <div class="q3p-title">全年受理需求趋势 <span>合计 {y['count']} · Q4 进行时（{q4_label}）</span></div>
+      <div class="q3bar-chart">{qbars_html}</div>
+    </div>
+    <div class="q3kpi-panel">
+      <div class="q3p-title">Q4 版本排期交付分布 <span>去重需求数 · {r['version_count']} 版合计 {r['delivered']}，跨版本重复 {r['cross_dup']}</span></div>
       <div class="q3bar-chart">{bars}</div>
-      <div class="q3p-foot">{groups_txt}</div>
     </div>
   </div>
-  <div class="q3kpi-foot">口径：受理数取个人驾驶舱「受理需求」指标（本人受理，按需求受理时间 receive_time 统计，统计日期 {date}）；本季 {a['count']} 条、全年 {y['count']} 条（{y['check']}），均不区分需求状态。版本交付数按版本排期日期落在 {snap['quarter']}、按需求编号去重、排除 2099-12-31 与年末 12-31 占位值；共 {r['version_count']} 个版本，分组求和 {r['group_sum']}、跨版本重复 {r['cross_dup']}、去重后 {r['delivered']}。<br>数据来源：{snap['data_source']}；{snap['caveat']}</div>
+  <div class="q3kpi-foot">口径：受理按 receive_time 统计（本人受理、不区分状态，{date} 实测本季 {a['count']} / 全年 {y['count']}）；版本交付按版本排期落 {snap['quarter']}、按需求编号去重、排除 2099-12-31 与年末 12-31 占位。来源：MyCockpit / 需求集合大宽表（Q4 进行时，终值待季末补录）。</div>
 </div>"""
     return frag
 

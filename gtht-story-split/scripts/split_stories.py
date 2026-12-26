@@ -94,10 +94,14 @@ def prepare_one(url, headers, item):
               encoding="utf-8") as f:
         json.dump(prod, f, ensure_ascii=False, indent=2)
     v = (prep.get("submit_args") or {}).get("values") or {}
+    desc = str(v.get("description") or item["args"].get("description") or "")
+    # 2026-12-15 P1：摘要在脚本路径也须披露「需求内容预览 + 令牌三件套状态」（对齐 SKILL 五件套）
     return {"key": key, "label": item["label"], "ok": True,
             "dev": v.get("devManagePersonId"), "sit": v.get("testManagePersonId"),
             "uat": v.get("uatUserId"), "sysLabel": v.get("systemLabelId"),
-            "gray": v.get("isEffectGrayUpgrade"), "summary": prod["label"]}
+            "gray": v.get("isEffectGrayUpgrade"), "summary": prod["label"],
+            "token_ok": bool(prep["token"] and prep["update"] and prep["rid"]),
+            "desc_len": len(desc), "desc_preview": desc[:80].replace("\n", " ")}
 
 
 def main():
@@ -144,12 +148,27 @@ def main():
         print("== 有 prepare 失败，请按 SKILL Step 4 补全参数（NEEDS_INPUT 按 options 回填）后重跑；未失败的产物已落盘 ==", file=sys.stderr)
         sys.exit(1)
 
-    print("\n== 确认摘要 ==")
-    print(f"{'系统':<16}{'开发':<14}{'SIT':<12}{'UAT':<12}{'标签':<5}{'灰度'}")
+    print("\n== 确认摘要（五件套）==")
+    print(f"{'系统':<16}{'开发':<14}{'SIT':<12}{'UAT':<12}{'标签':<5}{'灰度':<5}{'令牌'}")
     for r in results:
         print(f"{r['label']:<16}{str(r['dev'] or ''):<14}{str(r['sit'] or ''):<12}"
-              f"{str(r['uat'] or ''):<12}{str(r['sysLabel'] or ''):<5}{str(r['gray'] or '')}")
+              f"{str(r['uat'] or ''):<12}{str(r['sysLabel'] or ''):<5}{str(r['gray'] or ''):<5}"
+              f"{'✅' if r.get('token_ok') else '⚠️'}")
+    # ② 需求内容预览（首 80 字 + 总字数，供确认阶段核对「是否真为父需求原文」）
+    if results:
+        r0 = results[0]
+        print(f"\n  需求内容预览（首 80 字）：{r0.get('desc_preview') or '（无）'}…")
+        print(f"  需求内容总字数：{r0.get('desc_len') or 0} 字（两条 Story 逐字继承父需求原文）")
+    # ③ 占位提示披露（脚本不自动剔除，需 Agent 传入前剔除；此处仅提示核对）
+    print("  占位提示：脚本原样继承 args.description；若父需求含【填写…】模板段，"
+          "须在传入前按规则 #7 剔除后再核对")
     print(f"（prepare 产物已存 /tmp/kjptai_story_*_prepare.json，后续 --submit 直接复用）")
+    # ⑤ 令牌预取状态披露（缺一即需重 prepare，禁止静默带过）
+    bad = [r["label"] for r in results if not r.get("token_ok")]
+    if bad:
+        print(f"  ⚠️ 令牌未取到：{'、'.join(bad)} —— 提交前将同参数重新 prepare（多 1 次往返）")
+    else:
+        print(f"  ✅ 令牌已就绪（{len(results)} 条，三件套齐全）")
 
     if a.dry_run:
         print(f"\n== [DRY-RUN] 演练通过，未提交。耗时 {time.time() - t0:.1f}s。确认后运行 --submit ==")

@@ -4,9 +4,9 @@ description: '国泰海通全连接平台 EOA117 IT运维申请单通用自动�
   (98chuangxin) 等系统的子版本上线发布表单填报。通过 Playwright 登录，自动填写表单各字段与弹窗，最终保存并截图确认。
   已融合 spb-extract（自动从版本文件夹提取变更内容生成 upt_content.txt，无需手动执行 spb-extract）。
   已融合 Artifactory：输入 `/upt_order jzjy 20261106`（关键词含 8 位日期）时，自动从 Artifactory 制品库
-  (http://10.120.188.223:8082/artifactory/jyxt-JZJYPT-generic-prod-local/{日期}/) 下载**编号最大的压缩包**
-  （如 SPB-V0.26.11.6-05.zip），解压到本地 jzjy/ 目录并提取变更内容，且「版本地址」字段直接填入该压缩包完整地址
-  （不再读取云盘链接），后续升级单填写逻辑不变。
+  (http://10.120.188.223:8082/artifactory/jyxt-JZJYPT-generic-prod-local/{日期}/，精确目录 404 时模糊匹配日期前缀目录如 20261223_hoth) 下载**编号最大的压缩包**
+  （如 SPB-V0.26.11.6-05.zip），解压到本地 jzjy/ 目录并提取变更内容；「版本地址」字段填入该目录地址并说明「取该目录下编号最大的压缩包」
+  （不写死具体包名，不再读取云盘链接），jzjy 实施负责人固定为张博闻(111483) + 张永军(108728) 两人，后续升级单填写逻辑不变。
 
   触发词：升级单、EOA117、IT运维申请单、子版本上线、变更系统升级、提交升级单。
 
@@ -68,7 +68,7 @@ cd ~/.workbuddy/skills/upt_order/scripts && (python3.14 eoa_subversion_release.p
 | 6 | 紧急度 | 非紧急 | 下拉 |
 | 7 | 是否补单 | 否 | Radio |
 | 8 | 变更事由 | 常规版本升级 | 文本 |
-| 9 | 实施负责人 | 98：张永军（108728）；jzjy：张博闻（111483）+ 张永军（108728）+ 朱海江（108451）；cszx：张颖（116748） | 可搜索组织树勾选 |
+| 9 | 实施负责人 | 98：张永军（108728）；jzjy：**张博闻（111483）+ 张永军（108728）两人**（主负责人 111483 + `extra_owners` 追加 108728；适配器升级不追加朱海江）；cszx：张颖（116748）。填写后由 `ensure_impl_owners()` 校验标签与预期一致，不符时自动清空并重选（见下文「实施负责人校验与纠偏」） | 可搜索组织树勾选 |
 | 10 | 工程号 | 弹窗搜索选择（jzjy→"集中交易"，cszx→"参数中心"，信创/创新→"NGTP持续建设"） | 弹窗 |
 | 11 | 系统版本号 | **优先匹配日期**：从 Artifactory 压缩包文件名提取完整版本号（如 `SPB-V0.26.11.6`），再从日期参数提取 `month.day` 模式（如 `20261106`→`11.6`）；按优先级逐个匹配下拉选项，匹配成功则选中；均不匹配时兜底选第一个 | 弹窗级联选择 |
 | 12 | 预估变更操作耗时 | 10分钟至30分钟 | 下拉 |
@@ -85,8 +85,21 @@ cd ~/.workbuddy/skills/upt_order/scripts && (python3.14 eoa_subversion_release.p
 | 23 | 回退计划 | 策略=全部回退 / 条件=系统异常整体回退 / 步骤=回退至上一版本 | 弹窗 |
 | 24 | 应急计划 | 异常场景=升级验证失败 | 弹窗 |
 | 25 | 变更成功标准 | 升级验证成功 | 文本 |
-| 26 | 版本地址 | **jzjy 模式优先使用 Artifactory 压缩包完整地址**（如 `http://10.120.188.223:8082/artifactory/jyxt-JZJYPT-generic-prod-local/20261106/SPB-V0.26.11.6-05.zip`，不使用云盘链接）；若未下载成功（无日期参数/下载失败），再回退 `版本地址.txt` 匹配或默认地址 | 文本 |
+| 26 | 版本地址 | **jzjy 模式填 Artifactory 日期目录地址 + 说明「取该目录下编号最大的压缩包」，不写死具体包名**（如 `http://10.120.188.223:8082/artifactory/jyxt-JZJYPT-generic-prod-local/20261223_hoth/ 取该目录下编号最大的压缩包`；防止后续上传更大编号包导致地址过时）；若未下载成功（无日期参数/下载失败），回退 `版本地址.txt` 匹配或默认地址 | 文本 |
 | 27 | 保存 | 底部保存按钮，并在保存前复查恢复可能被误改的变更分类 | 自动点击 |
+
+## 👤 实施负责人校验与纠偏（ensure_impl_owners）
+
+**背景**：实施负责人弹窗（ant-modal「实施负责人」，左栏组织树 `.ant-tree` + 工号搜索，右栏「已选择」列表）在自动化勾选时存在偶发勾错人风险（实测出现勾成 `张永军(108728)` 而非 `张博闻(111483)` 的情况），因此脚本在填写后强制校验并支持自动纠偏。
+
+**配置**（`SYSTEM_CONFIGS`）：`owner`（主负责人）+ `extra_owners`（追加人员，如 jzjy 的 `[{"id":"108728","name":"张永军"}]`）；适配器升级时仅非 jzjy 模式追加朱海江(108451)。
+
+**流程**：
+1. `[13.5]` 主负责人：点击字段 → 输入工号 → 回车打开弹窗 → 弹窗内搜索工号 → 勾选 `.ant-tree-checkbox`（先 `title.closest('li')`，再向上找同级 checkbox）→ 点击 `.ant-modal-footer .ant-btn-primary`（注意按钮文字是「确 认」带空格）。
+2. `extra_owners` 逐个追加。
+3. **`ensure_impl_owners(ep, expected_owner_ids)` 校验**（在 `[13.5]` 之后与 `[20]` 保存前各执行一次）：读取字段 `.ant-select-selection__choice` 标签，与预期工号集合比对（既不能少、也不能多）；不符时由 `_clear_impl_owner_tags()` 逐个点击 × 清空，再由 `select_impl_owner(ep, id)` 逐个重选并复检。
+
+**日志关键字**：`[13.5-check] 实施负责人当前标签`、`[owner] 选择 xxx`、`✅ 实施负责人正确` / `✅ 已纠正` / `❌ 纠正后仍不符`。
 
 ## 🔐 密码加密配置
 
@@ -116,7 +129,7 @@ cd ~/.workbuddy/skills/upt_order/scripts && (python3.14 eoa_subversion_release.p
    - `jzjy`：`jzjy/` 下 `SPB-V0.26.*` 或 `SPB_V2.2.19_*` 文件夹
    - `cszx`：`jygl/` 下 `CSZX-*` 文件夹
 3. **调用 `upt_extract.generate()`** 提取并分类汇总，生成 `upt_content.txt` 到项目根目录。
-4. **失败兜底**：若自动提取失败（未找到版本文件夹等），回退到已有 `upt_content.txt` 或静态默认配置。
+4. **失败兜底**：若自动提取失败（未找到版本文件夹等），回退到已有 `upt_content.txt` 或静态默认配置；解析 `upt_content.txt` 时做**模式一致性校验**，若 `jzjy` 模式读到参数中心（CSZX）内容（CMDB 含「交易参数管理后台」/「参数中心」）则忽略并回退静态默认配置，避免弹窗校验失败。
 
 > 实现：`eoa_subversion_release.py` 新增 `locate_project_root()` 与 `auto_extract_upt_content(mode, project_root)` 两个函数，在 `[18.55]` 变更系统信息步骤前调用。依赖 `~/.workbuddy/skills/spb-extract/scripts/upt_extract.py`。
 
@@ -125,12 +138,12 @@ cd ~/.workbuddy/skills/upt_order/scripts && (python3.14 eoa_subversion_release.p
 当用户输入 `/upt_order jzjy <8位日期>`（如 `/upt_order jzjy 20261106`）时，脚本自动从 Artifactory 制品库下载版压缩包：
 
 1. **触发条件**：`jzjy` 模式且搜索关键词含 8 位日期（正则 `20\d{6}`）。
-2. **下载时机提前**：下载动作在 **[9.3] 系统版本号选择之前**执行，使系统版本号可从压缩包文件名精确匹配（如 `SPB-V0.26.11.6-06.zip`→选中 `SPB-V0.26.11.6`），同时「版本地址」字段可复用压缩包地址（用户要求：版本地址 = 压缩包地址，不再从 `版本地址.txt` / 配置文件读取云盘链接）。
-3. **远程列目录**：调用 storage API `GET {base_url}/api/storage/{repo}/{日期}/` 列出该日期目录下的压缩包。
+2. **下载时机提前**：下载动作在 **[9.3] 系统版本号选择之前**执行，使系统版本号可从压缩包文件名精确匹配（如 `SPB-V0.26.11.6-06.zip`→选中 `SPB-V0.26.11.6`）；「版本地址」字段填实际日期目录地址 + 说明「取该目录下编号最大的压缩包」（不写死具体包名，不再从 `版本地址.txt` / 配置文件读取云盘链接）。
+3. **远程列目录**：调用 storage API `GET {base_url}/api/storage/{repo}/{日期}/` 列出该日期目录下的压缩包；**精确目录 404 时自动模糊匹配以该 8 位日期开头的目录**（如 `20261223` → `20261223_hoth`），后续列包与下载均使用实际匹配目录（版本地址也指向该目录）。
 4. **选包规则**：按文件名末尾 `-(\d+)\.zip` 的编号取**最大**（如 `SPB-V0.26.11.6-05.zip` > `-03.zip`）；无编号后缀的 zip 排最末。
 5. **下载解压**：下载到 `jzjy/` 目录，解压为同名文件夹（如 `jzjy/SPB-V0.26.11.6-05/`）；若唯一顶层子目录包含 lbm/table/init/proc/dll 等关键目录则自动提升该子目录为版本目录。
 6. **清理旧包**：下载成功后自动清理 `jzjy/` 下**同基础版本号但编号更小**的旧压缩包及解压目录，只保留本次（如删除 `SPB-V0.26.11.6-05.zip` 与 `SPB-V0.26.11.6-05/`，仅保留 `-06`）。通过去掉末尾 `-NN` 序号后缀匹配基础版本号，`.xlsx` 等非压缩包/目录文件不受影响。
-7. **版本地址**：下载成功后，`版本地址` 字段直接填入压缩包完整 URL（`{base_url}/{repo}/{日期}/{zip名}`），跳过 `版本地址.txt` 匹配。
+7. **版本地址**：下载成功后，`版本地址` 字段填入 **Artifactory 目录地址 + 说明**（`{base_url}/{repo}/{实际目录}/ 取该目录下编号最大的压缩包`），**不写死具体包文件名**（防止后续上传更大编号包导致地址过时），跳过 `版本地址.txt` 匹配；内部下载仍取编号最大的 zip 用于系统版本号匹配与内容提取。
 8. **提取内容**：解压目录显式传给 `auto_extract_upt_content(version_dir=...)`，生成 `upt_content.txt`，后续升级单填写逻辑不受影响。
 9. **失败兜底**：认证失败/目录无 zip/网络不可达时打印警告并回退到本地已有版本文件夹，版本地址回退 `版本地址.txt` 匹配或默认地址。
 
@@ -143,7 +156,7 @@ cd ~/.workbuddy/skills/upt_order/scripts && (python3.14 eoa_subversion_release.p
 | `username` / `password` | `ARTIFACTORY_USERNAME` / `ARTIFACTORY_PASSWORD` | Basic Auth |
 | `api_token` | `ARTIFACTORY_API_TOKEN` | 优先于 Basic Auth（X-JFrog-Art-Api） |
 
-> 实现：`eoa_subversion_release.py` 新增 `download_latest_jzjy_package(version_date, project_root)`（返回 `(success, version_dir_or_msg, dl_url)` 三元组）及辅助函数 `_load_artifactory_config()` / `_artifactory_list_dir()` / `_pick_latest_zip()`。下载逻辑在 [9.5] 前提前执行，`artifactory_zip_url` 直接作为「版本地址」字段值。Artifactory 为内网地址，**请求强制禁用系统代理**（`ProxyHandler({})`），否则会代理超时。示例：`http://10.120.188.223:8082/artifactory/jyxt-JZJYPT-generic-prod-local/20261106/SPB-V0.26.11.6-05.zip`。旧包清理由 `_jzjy_pkg_base()`（去掉末尾 `-NN` 序号得到基础版本号）与 `_cleanup_old_jzjy_packages(jzjy_dir, best)`（删除同基础版本号下编号更小的旧压缩包与解压目录）实现。
+> 实现：`eoa_subversion_release.py` 新增 `download_latest_jzjy_package(version_date, project_root)`（返回 `(success, version_dir_or_msg, dl_url)` 三元组）及辅助函数 `_load_artifactory_config()` / `_artifactory_list_dir()` / `_pick_latest_zip()`。下载逻辑在 [9.5] 前提前执行，`artifactory_zip_url` 直接作为「版本地址」字段值。Artifactory 为内网地址，**请求强制禁用系统代理**（`ProxyHandler({})`），否则会代理超时。示例：`http://10.120.188.223:8082/artifactory/jyxt-JZJYPT-generic-prod-local/20261106/SPB-V0.26.11.6-05.zip`。旧包清理由 `_jzjy_pkg_base()`（去掉末尾 `-NN` 序号得到基础版本号）与 `_cleanup_old_jzjy_packages(jzjy_dir, best)`（删除同基础版本号下编号更小的旧压缩包与解压目录）实现。日期目录模糊匹配示例：`20261223` → `20261223_hoth/SPB-V0.26.12.23-01.zip`。
 
 ## 🎯 系统版本号日期匹配（优先匹配日期）
 

@@ -21,6 +21,7 @@
 ⚠️ system（改造范围）与分析类章节属 BA 判断产物，脚本不臆测，置空并提示补全。
 """
 import base64
+import hashlib
 import html
 import json
 import os
@@ -138,7 +139,20 @@ def split_display(s):
     return s.split("-")[0].replace("、", ", ").strip()
 
 
-def build_front_matter(detail, ndw, domain, system, req_id):
+def compute_source_hash(chapters_md):
+    """按 validate_ba_md.py R11 同口径计算一、二章正文 sha256。"""
+    if not chapters_md:
+        return ""
+    lines = [ln.rstrip() for ln in chapters_md.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    norm = "\n".join(lines)
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest() if norm else ""
+
+
+def build_front_matter(detail, ndw, domain, system, req_id, source_hash=""):
     from datetime import date
     # submitter: 姓名 (部门) / receiver·co_receiver: 保留「姓名-工号」原样，顿号→逗号
     submitter = detail.get("submitterDisplay", "") or ""
@@ -168,9 +182,10 @@ def build_front_matter(detail, ndw, domain, system, req_id):
         f"domain: {domain}",
         f"system: {system or '[]'}  # TODO 待 Step2 三域检索后补全改造范围系统",
         "status: 需求分析",
-        "---",
-        "",
     ]
+    if source_hash:
+        lines.append(f"source_hash: {source_hash}")
+    lines += ["---", ""]
     return "\n".join(lines)
 
 
@@ -240,8 +255,17 @@ def attr_table(detail):
         ("是否暂停", detail.get("suspendedDisplay", "-")),
         ("是否监管报送", detail.get("regulatoryReportingDisplay", "-")),
         ("是否影响灰度", detail.get("grayUpgradeDisplay", "-")),
+        ("关联需求", detail.get("confluence") or detail.get("relateDemandId") or "-"),
         ("当前 OA 节点", detail.get("oaNodeDisplay", "-")),
     ]
+    atts = detail.get("attachments") or detail.get("fileList") or []
+    if isinstance(atts, list) and atts:
+        att_names = [
+            f"{a.get('fileName') or a.get('name') or '附件'}({a.get('downloadUrl') or a.get('url') or ''})"
+            if isinstance(a, dict) else str(a)
+            for a in atts[:8]
+        ]
+        rows.append(("平台附件", "; ".join(att_names)))
     out = ["| 字段 | 内容 |", "| --- | --- |"]
     for k, v in rows:
         out.append(f"| {k} | {str(v).replace('|', '\\|')} |")
@@ -307,10 +331,13 @@ def main():
 
     if (req_data is None and flow_data is None):
         if online:
-            # MCP 在线拉取：import epic-to-sheet 的 kjptai_mcp
-            ep = os.path.expanduser("~/.chat/skills/epic-to-sheet/scripts")
-            if ep not in sys.path:
-                sys.path.insert(0, ep)
+            # MCP 在线拉取：优先从 _shared 公共层加载 kjptai_mcp，缺则回退 epic-to-sheet
+            for mod_dir in (
+                os.path.expanduser("~/.workbuddy/skills/_shared"),
+                os.path.expanduser("~/.workbuddy/skills/epic-to-sheet/scripts"),
+            ):
+                if os.path.isdir(mod_dir) and mod_dir not in sys.path:
+                    sys.path.insert(0, mod_dir)
             import kjptai_mcp
             client = kjptai_mcp.KjptaiClient()
             r = kjptai_mcp.query_requirement_detail(client, req_id)
@@ -349,29 +376,33 @@ def main():
 
     doc_title = detail.get("summary") or req_id
 
-    body = []
-    body.append(build_front_matter(detail, ndw, domain, system, req_id))
-    body.append(f"# {doc_title}")
-    body.append("")
-
     desc_html = extract_description(req_data, flow_data)
+    ch_parts = []
     if desc_html:
         md = html_to_md(desc_html)
         # 若无显式“一、需求背景”分节，则套用标准骨架
         if "需求背景" not in md:
-            body.append("#### **一、需求背景**\n")
-            body.append(md)
-            body.append("")
-            body.append("#### **二、需求内容**\n")
-            body.append("")
-            body.append("> ⚠ 平台描述未显式区分背景/内容两节，以上原文来自平台 description，请按需拆分。")
+            ch_parts.append("#### **一、需求背景**\n")
+            ch_parts.append(md)
+            ch_parts.append("")
+            ch_parts.append("#### **二、需求内容**\n")
+            ch_parts.append("")
+            ch_parts.append("> ⚠ 平台描述未显式区分背景/内容两节，以上原文来自平台 description，请按需拆分。")
         else:
-            body.append(md)
+            ch_parts.append(md)
     else:
-        body.append("#### **一、需求背景**\n")
-        body.append("> ⚠ 未获取到平台描述正文（缓存缺失 description），请用平台详情页补录。")
-        body.append("")
-        body.append("#### **二、需求内容**\n")
+        ch_parts.append("#### **一、需求背景**\n")
+        ch_parts.append("> ⚠ 未获取到平台描述正文（缓存缺失 description），请用平台详情页补录。")
+        ch_parts.append("")
+        ch_parts.append("#### **二、需求内容**\n")
+    chapters_md = "\n".join(ch_parts)
+    src_hash = compute_source_hash(chapters_md) if desc_html else ""
+
+    body = []
+    body.append(build_front_matter(detail, ndw, domain, system, req_id, source_hash=src_hash))
+    body.append(f"# {doc_title}")
+    body.append("")
+    body.append(chapters_md)
     body.append("")
     body.append("---")
     body.append("")

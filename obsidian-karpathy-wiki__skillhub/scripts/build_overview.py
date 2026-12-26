@@ -14,6 +14,7 @@ Requires only the Python standard library.
 """
 
 import argparse
+import json
 import re
 import sys
 from collections import defaultdict
@@ -24,37 +25,62 @@ START = "<!-- OVERVIEW:START -->"
 END = "<!-- OVERVIEW:END -->"
 TARGET = "200_Knowledge/知识地图.md"
 EXCLUDE_NAMES = {"知识地图.md", "部门知识库入库视图.md"}
+TAXONOMY_JSON = Path.home() / ".workbuddy/skills/ba-knowledge-detail/references/taxonomy.json"
 
-# 8 一级业务，顺序固定，保证图每次生成一致
-TAXONOMY = [
-    "融资交易",
+# Fallback 常量（优先从 ba-knowledge-detail/references/taxonomy.json 单一事实源加载）
+_FALLBACK_TAXONOMY = [
+    "融资融券",
     "转融通",
-    "股权激励",
-    "融券交易",
-    "券源划转",
     "股票质押",
     "约定购回",
-    "担保品划转",
+    "股权激励",
 ]
 
-VALID_TAXONOMY_TAGS = {
-    "融资交易/融资交易",
-    "融资交易/直接还款",
-    "融资交易/强制平仓",
+_FALLBACK_VALID_TAXONOMY_TAGS = {
+    "融资融券/融资交易",
+    "融资融券/融资偿还",
+    "融资融券/融券交易",
+    "融资融券/融券偿还",
+    "融资融券/担保品与保证金",
+    "融资融券/券源管理",
+    "融资融券/履约管理",
+    "融资融券/额度与集中度",
+    "融资融券/违约处置",
     "转融通/转融资",
     "转融通/转融券",
+    "转融通/证券出借",
+    "转融通/保证金",
+    "股票质押/初始交易",
+    "股票质押/购回交易",
+    "股票质押/履约管理",
+    "股票质押/额度与集中度",
+    "股票质押/违约处置",
+    "股票质押/数据报送",
+    "约定购回/初始交易",
+    "约定购回/购回交易",
+    "约定购回/履约管理",
+    "约定购回/额度与集中度",
+    "约定购回/违约处置",
     "股权激励/自主行权",
-    "股权激励/融资行权",
-    "融券交易/融券交易",
-    "融券交易/直接还券",
-    "融券交易/强制平仓",
-    "券源划转/券源划转",
-    "股票质押/股票质押",
-    "股票质押/质押物处置",
-    "约定购回/约定购回",
-    "约定购回/质押物处置",
-    "担保品划转/担保品划转",
+    "股权激励/行权融资",
 }
+
+
+def _load_taxonomy():
+    if TAXONOMY_JSON.is_file():
+        data = json.loads(TAXONOMY_JSON.read_text(encoding="utf-8"))
+        cats = list(data.get("categories", _FALLBACK_TAXONOMY))
+        valid = {
+            f"{cat}/{sub}"
+            for cat, subs in data.get("taxonomy", {}).items()
+            for sub in subs
+        }
+        if cats and valid:
+            return cats, valid
+    return _FALLBACK_TAXONOMY, _FALLBACK_VALID_TAXONOMY_TAGS
+
+
+TAXONOMY, VALID_TAXONOMY_TAGS = _load_taxonomy()
 
 
 def read_front_matter(path: Path) -> dict:
@@ -156,7 +182,7 @@ def render(domains, tag_notes, verified_count, total) -> str:
         "  ROOT --- D",
         "  ROOT --- T",
         "```",
-        f"> **速览口径**：`●` 已覆盖 `○` 待沉淀（8 大类中已覆盖 **{sum(1 for t in TAXONOMY if tag_notes.get(t))}/8**）。"
+        f"> **速览口径**：`●` 已覆盖 `○` 待沉淀（{len(TAXONOMY)} 大类中已覆盖 **{sum(1 for t in TAXONOMY if tag_notes.get(t))}/{len(TAXONOMY)}**）。"
         f"实证标记 `verified`：**{verified_count}/{total}** 篇。图由 front matter 自动生成，勿手改。",
         END,
     ]
@@ -186,9 +212,12 @@ def run_lint(vault: Path) -> int:
             text = n.read_text(encoding="utf-8")
             fm = read_front_matter(n)
 
-            # 1. H1 == filename
+            # 1. H1 == filename（业务手册 ba-{一级大类}-{二级业务}.md 允许 H1 省略 ba- 前缀，保持业务可读）
             h1 = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
-            if h1 != n.stem:
+            accepted_h1 = {n.stem}
+            if n.stem.startswith("ba-"):
+                accepted_h1.add(n.stem[3:])
+            if h1 not in accepted_h1:
                 errors.append(f"[H1] {n.relative_to(root)}: H1 '{h1}' != 文件名 '{n.stem}'")
 
             # 1.5 Taxonomy tag whitelist check
@@ -338,7 +367,7 @@ def main() -> int:
         print("unchanged: overview block already current")
     print(
         f"domains={len(domains)} notes={total} "
-        f"covered={sum(1 for t in TAXONOMY if tag_notes.get(t))}/8 verified={verified_count}/{total}"
+        f"covered={sum(1 for t in TAXONOMY if tag_notes.get(t))}/{len(TAXONOMY)} verified={verified_count}/{total}"
     )
     return 0
 

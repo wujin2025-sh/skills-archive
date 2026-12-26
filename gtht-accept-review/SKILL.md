@@ -30,6 +30,9 @@ disable: false
 > - **受理+评审连跑确认（2026-10-08 用户偏好固化，默认）**：需求处于「待受理」时，受理+评审**默认一次确认连跑**（等价 `--merge`：展示受理摘要时说明「确认后将自动继续完成评审」，一次授权完成 待受理→讨论中→待拆分 两跳，省 1 轮确认）；禁止擅自零确认落库；
 > - **全流程连跑（2026-10-14 新增，一次确认贯通 受理→评审→拆 Story→技术评估）**：在受理+评审连跑基础上继续向后延伸——**评审 prepare 展示摘要时同步说明「确认后将自动继续完成 Story 拆分及技术评估」**，用户确认后：受理提交 → 自动评审提交 → **自动进入跨技能连跑**（调用 `gtht-story-split` 流程：**复用本次 `query_requirement_flow` 结果** statusName/stories[]/receiver 作为闸门+幂等依据免查 flow，需求要素从 MD 提取 → create_story prepare→提交 → start_technical_evaluation prepare→提交，全程不再二次询问，**技术评估授权在本次确认中一并获取**，符合两段式原则——用户一次确认覆盖三个写操作授权，非零确认）；若评审 prepare 返回 NEEDS_INPUT/缺字段则**回退两段式**、不擅自继续；用户明确「仅受理/仅评审/仅到评审为止」时仅推进到对应环节（全流程连跑自动关闭）；
 > - **`--submit` 连跑评审优先（2026-11-09 R2611050089 沉淀）**：受理+评审连跑时，评审步骤**优先用 `kjptai_prepare.py --submit` 一步完成 prepare+submit**（自动合并 `serverSubmitArgs.values` 全字段，杜绝 MCP 工具手动提交漏字段导致 "Confirmed values changed" 失败重试）；长 HTML `mettingSummary` 先写 `/tmp/review_args.json` 再传参，避免 shell 转义错误；
+> - **`--md` 一键组参（2026-12-15 P1）**：`kjptai_prepare.py --tool review_requirement --md <需求MD> --submit` 直接由 MD 组参（需求号/title/纪要 HTML/isService/`reviewDeliveryTime`），**取代**「`md_to_review_html.py` → 写临时 py 脚本转 JSON → 读文件传参」三段式，省 1 次临时脚本与 1 次文件读写；`--args` 可作字段覆盖；
+> - **检4 口径显式化 + 留痕（2026-12-15 P1/P2）**：`--wishdate md|platform` 一次定案（不再每轮追问），`--sync-md`/`--sync-caliber` 把口径写回 front matter，下轮检4 自动转 acknowledged；
+> - **审计留痕（2026-12-15 P2）**：`/tmp/kjptai_confirm_params.<tool>.json` 按工具快照 + `/tmp/kjptai_confirm_history.jsonl` 追加 prepare/submit 记录，受理+评审连跑时两段 `requestId`/令牌不再互相覆盖；
 > - **令牌提取（HTTP 直连法，2026-08-21 实测 + 2026-08-28 校正）**：`confirmationToken` 在 MCP 响应 `structuredContent.data` 中，工具渲染层不显示；`accept`/`review` 必须 HTTP 直连 `kjptai_prepare.py` 提取（脚本不落盘令牌、仅写本机会话参数文件供提交复用）；
 > - 若 kjptai MCP 工具不可用，提示检查 **kjptai 连接器**信任状态，无脚本回退。
 
@@ -165,9 +168,14 @@ disable: false
 /Users/wujin/.workbuddy/binaries/python/envs/default/bin/python \
   /Users/wujin/.chat/skills/gtht-accept-review/scripts/kjptai_prepare.py \
   --tool accept_requirement --args '{"demandId":"R26xxxxxxx"}' --submit
+
+# 2026-12-15 P1：--md 模式（需求号从 MD front matter req_id 自动提取，可省 --args）
+/Users/wujin/.workbuddy/binaries/python/envs/default/bin/python \
+  /Users/wujin/.chat/skills/gtht-accept-review/scripts/kjptai_prepare.py \
+  --tool accept_requirement --md "<需求MD路径>" --submit
 ```
 
-脚本打印确认摘要（含需求编号、状态流转 待受理→讨论中、受理人）并写入 `/tmp/kjptai_confirm_params.json`。向用户展示摘要：
+脚本打印确认摘要（含需求编号、状态流转 待受理→讨论中、受理人）并写入 `/tmp/kjptai_confirm_params.json`（同时留一份按工具快照 `/tmp/kjptai_confirm_params.accept_requirement.json`，并追加一条审计记录到 `/tmp/kjptai_confirm_history.jsonl`）。向用户展示摘要：
 - **默认连跑（2026-10-08 用户偏好固化，等价 `--merge`）**：展示受理摘要时**同步说明「确认后将自动继续完成评审」**，等待用户一次确认后进入 3b，受理提交后**自动进入 Step 4 合并提交流程**（不再等待二次确认）；仅当用户明确「仅受理」时才走单步受理两段式；
 - **`--yes` 模式**：跳过等待，直接进 3b；
 - **`--merge` 模式**：与默认连跑行为一致（显式携带时同样一次确认完成受理+评审）。
@@ -206,20 +214,29 @@ disable: false
 
 > ⚠️ **强制**：评审纪要正文（mettingSummary）必须与**平台最新版**需求内容一致。若检测到平台有更新而用户选择不刷新，须在纪要中标注「按本地 MD 版本，待与平台最新版核对」。
 
-> ⚡ **自动化落地（2026-11-23 首版 → 2026-12-08 升级为「评审前四检」）**：优先用 `query_flow.py --demandId R26xxxxxxx --parse --check-md <MD路径>` 一步完成 flow 查询 + 四检（复用同一次 flow 响应，不重复请求）。四检由 `scripts/md_preflight.py` 承接（也可单独运行 `python md_preflight.py --md <MD> --demandId R26xxxxxxx [--skip-diff] [--json]`）：
+> ⚡ **自动化落地（2026-11-23 首版 → 2026-12-08 升级为「评审前四检」→ 2026-12-25 增检5「纪要要素一致性」）**：优先用 `query_flow.py --demandId R26xxxxxxx --parse --check-md <MD路径>` 一步完成 flow 查询 + 四检+纪要一致性（复用同一次 flow 响应，不重复请求）。检查由 `scripts/md_preflight.py` 承接（也可单独运行 `python md_preflight.py --md <MD> --demandId R26xxxxxxx [--skip-diff] [--json]`）：
 >
 > | 检项 | 判据 | 权威性 | 命中时动作 |
 > |---|---|---|---|
 > | 检1 内容漂移 | 拉平台 `description`（HTML→纯文本归一化）与本地 MD「一、需求背景+二、需求内容」**逐行 diff** | **权威** | 打印「平台有、本地无」/「本地多出」逐行清单；缺行须补进本地一/二章（或 `/ba-to-dev --force`）后再评审 |
 > | 检2 时间漂移 | 平台 `updateTime` vs front matter `updated`（**支持带时分秒** `updated: 2026-12-08 17:30`） | 参考 | 仅提示，**结论以检1 为准**——日期粒度无法区分「同日多次改稿」 |
-> | 检3 共同受理人 | flow `demand.commonReceiver` vs front matter `co_receiver` | 权威 | 不一致时打印建议值 `co_receiver: 姓名-工号` |
-> | 检4 上线日期 | flow `demand.wishDate` vs 纪要「预计上线日期：YYYY年MM月上线」 | 权威 | 不做自动取舍，**须向用户确认口径**；并直接算出按纪要的 `reviewDeliveryTime`（月末 −14 天） |
->
+> | 检3 共同受理人 | flow `demand.commonReceiver` vs front matter `co_receiver`（**兼容单行 `姓名-工号` 与 YAML 列表式 `  - 姓名-工号`**） | 权威 | 不一致时打印建议值 `co_receiver: 姓名-工号`；落库后可用 `--sync-co` 自动写回（见下） |
+> | 检4 上线日期 | flow `demand.wishDate` vs 纪要「预计上线日期：YYYY年MM月上线」 | 权威 | **两口径同时给出**（按纪要月末 −14 天 / 按平台 wishDate −14 天）+ `--wishdate md\|platform` 一次定案；front matter 已留痕 `plan_month` 时转 ℹ️ acknowledged，不再重复告警（见下） |
+> | 检5 纪要要素一致性（2026-12-25 P2） | 纯本地扫描：①「需求补充说明」承诺的机制（审核通过才生效/灰度/熔断/双路）是否在「3. 各系统改造功能」逐系统落地；②「2. 改造范围」各系统是否有对应改造块 | 权威（机制）/ 提示（系统块） | 机制漏写（如前台写了审核入口、后台只写「查询、修改功能」）→ ⚠️ 计入告警，prepare 前必须补正本地 MD；「只读/停用/关闭/移交/迁出」条目自动豁免；改造范围系统缺独立块（可能为非本组配合系统）→ ℹ️ 提示不阻塞。R2612240467 实测驱动 |
+> 
 > **为何检1 必须做内容 diff（2026-12-08 R2612080034 实测教训）**：该单本地 MD 基于旧版生成，提交人当日 15:49 在平台改稿新增了一行原文「涉及交易系统：低延时、集中交易、顶点、华锐」；因 front matter `updated` 只有日期粒度（同为 2026-12-08），旧的时间比对**无法判定本地是否已含该行**，最终靠人工调 `descriptionVersions` 肉眼比对才发现。同一轮人工还发现 `co_receiver` 未同步（盛浅雨-029709）、平台 `wishDate` 2026-12-31 与纪要 2027年01月 差整一个月——三者现已全部自动化。
 >
-> 归一化规则（两侧同源，避免格式噪音误报）：删除线 `<strike>/<del>/<s>` 统一为 `~~text~~`；`<br>`/块级标签→换行；剥离其余标签与 HTML 实体；`&nbsp;`→空格；丢弃空行、「【填写…】」占位符行、`一、需求背景/二、需求内容/三、技术实现` 类章节标题行；MD 侧额外剥离 `**加粗**`/反引号/斜体标记并跳过表格与引用行。
+> 归一化规则（两侧同源，避免格式噪音误报）：删除线 `<strike>/<del>/<s>` 统一为 `~~text~~`；`<br>`/块级标签→换行；剥离其余标签与 HTML 实体；`&nbsp;`→空格；丢弃空行、「【填写…】」占位符行、`一、需求背景/二、需求内容/三、技术实现` 类章节标题行、**纯水平分隔线 `---`/`***`/`___`（2026-12-15 P1 修复：front matter 结束符与章节分隔线不再误报「本地多一行 ---」）**；MD 侧额外剥离 `**加粗**`/反引号/斜体标记并跳过表格与引用行。
 >
-> 退出码 0=四检执行完成（无论有无告警）；`md_preflight` 不可用或解析异常时自动回退旧的单点时间比对，不阻塞评审。仅在极端缺字段时按上方人工规则回退。
+> **落库后同步共同受理人（2026-12-15 P2 固化）**：评审/受理成功后，把平台 `commonReceiver` 写回本地 front matter，避免下轮检3 反复告警。命令：`python md_preflight.py --md <MD> --demandId R26xxxxxxx --sync-co "潘首道-020177"`（多人用 `、` 分隔；传 `-` 表示清空）。幂等、统一写单行 `co_receiver: 值` 规范格式、兼容原列表式覆盖；默认不启用，保持四检只读语义。front matter 写法以单行 `co_receiver: 姓名-工号` 为准（库内主流）。
+>
+> **检4 口径一次定案 + 留痕（2026-12-15 P1/P2，R2612150052 实测沉淀）**：该单平台 `wishDate` = 2027-02-28、纪要 = 2027年03月，差整月；旧检4 只报「不一致」、不给处置动作，也不认已确认口径 → 每轮评审都要人工追问一轮、且结论无处落痕。现由 `scripts/review_caliber.py` 统一裁决：
+> - **两口径同屏输出**：`A. 按纪要 2027-03 → 2027-03-17` / `B. 按平台 2027-02-28 → 2027-02-14`，并把「选了口径之后怎么办」直接写成可执行命令；
+> - **一次定案**：`--wishdate md|platform`（`md` 为默认，纪要才是评审会上确认过的对客档期）——**该口径在连跑确认里一次授权即可，不单独追问第二轮**；
+> - **留痕防复问**：落库后 `--sync-md`（`kjptai_prepare.py`）或 `--sync-caliber md|platform`（`md_preflight.py`）把 `plan_month: YYYY-MM` + `review_delivery_time: YYYY-MM-DD` 写回 front matter；**`plan_month` 按实际采用口径统一推导**（`md` → 纪要月份；`platform` → 平台 `wishDate` 月份，由 `resolve().chosen_month` 提供，2026-12-24 P1 修复：此前恒取纪要月份导致与 `review_delivery_time` 口径分裂，如 R2612230047 平台 2027-01-07 却留痕 `plan_month: 2027-02`）；此后检4 只要 `plan_month` 与 `review_delivery_time` 成对存在且后者与任一合法口径一致即转 **acknowledged**（ℹ️ 只提示、不计入告警）；**acknowledged 状态下以留痕值为权威，`--wishdate` 不再覆盖**（避免两处结论打架）；
+> - **`--md` 组参同源**：`kjptai_prepare.py --md` 复用同一 `review_caliber.resolve()` 计算 `reviewDeliveryTime`，命令行与检4 结论不会打架；**2026-12-25 P2**：默认 `--wishdate md` 也拉取平台 `wishDate`，`== 口径裁决 ==` 同屏输出「纪要口径 / 平台口径 / 冲突提示」，避免按默认口径定案后才发现平台档期不同（多 1 次 flow 查询，约 0.3s）。
+>
+> 退出码 0=四检+纪要一致性执行完成（无论有无告警）；`md_preflight` 不可用或解析异常时自动回退旧的单点时间比对，不阻塞评审。仅在极端缺字段时按上方人工规则回退。
 
 #### 3.5b. 评审纪要要素完整性 + 业务确认清单（P1）
 
@@ -295,7 +312,24 @@ disable: false
 
 #### 4b. Prepare + Submit（脚本一步取摘要+令牌+落库）
 
-将 Step 4a 全参数构造为 JSON。**当 `mettingSummary` 含长 HTML 时，先写入临时文件避免 shell 转义问题**（R2611050089 实测：内联 JSON 中 `<br>`/`<p>`/`&nbsp;` 与 shell 引号冲突，需两次尝试才成功）：
+> 🚀 **首选 `--md` 一键组参（2026-12-15 P1，R2612150052 落地）**：参数直接从 ba-to-dev MD 生成，**不再需要**「跑 `md_to_review_html.py` → 写临时 py 脚本转 JSON → 读文件传参」三段式（省 1 次临时脚本 + 1 次文件读写 + shell 转义风险）：
+>
+> ```bash
+> # 连跑/--yes/--merge（推荐）：组参 + prepare + 提交 + 回写 front matter 一条命令
+> python <skill>/scripts/kjptai_prepare.py --tool review_requirement \
+>   --md "<需求MD路径>" --submit --sync-md
+>
+> # 口径不一致（检4 报 A/B 两案）时：一次定案，不再追问第二轮
+> python <skill>/scripts/kjptai_prepare.py --tool review_requirement \
+>   --md "<需求MD路径>" --wishdate md --submit --sync-md      # 或 --wishdate platform
+>
+> # 两段式：先只 prepare 看摘要，用户确认后再 --submit-cached --tool review_requirement
+> python <skill>/scripts/kjptai_prepare.py --tool review_requirement --md "<需求MD路径>"
+> ```
+>
+> 脚本自动生成并打印 `demandId` / `title`（`{MD一级标题}_{YYYYMMDD}`）/ `isService`（交易·账户·资金·清算关键词判定）/ `reviewDeliveryTime`（`review_caliber` 口径裁决）/ `mettingSummary`（字符数）与「口径裁决」小节；`--args` 可作字段覆盖（如 `--args '{"subdivisionType":"缺陷"}'`）。
+
+**手工组参兜底路径**（`--md` 不可用时）：将 Step 4a 全参数构造为 JSON，**当 `mettingSummary` 含长 HTML 时先写入临时文件避免 shell 转义问题**（R2611050089 实测：内联 JSON 中 `<br>`/`<p>`/`&nbsp;` 与 shell 引号冲突，需两次尝试才成功）：
 
 ```bash
 # ① 写 args 到临时文件（避免 shell 转义长 HTML，mettingSummary 可达 3KB+）
@@ -329,7 +363,11 @@ ENDJSON
 
 > ⏭️ **若 4b 已用 `--submit` 一步完成 prepare+submit 且返回 SUCCESS，则跳过本步**——评审已落库（讨论中→待拆分），直接进入 Step 5 或全流程连跑后续。
 
-仅当 4b 为 prepare-only（两段式确认后）时执行本步。**推荐方式**：重新运行 `kjptai_prepare.py --submit`（re-prepare + auto-submit，最可靠）；或通过 MCP 工具提交，但**必须从 `/tmp/kjptai_confirm_params.json` 的 `serverSubmitArgs.values` 完整展开所有字段**（含 `importantDemand`/`wordCount` 等服务端补字段，禁止手动挑选子集），附加 `confirmationToken` + `expectedUpdateTime` + `requestId` + `confirmed=true` + `_meta.sessionId`。评审通过（讨论中→待拆分）。
+仅当 4b 为 prepare-only（两段式确认后）时执行本步。
+
+> ⚡ **令牌复用一步提交（2026-12-15 P2 优化，两段式首选）**：4b prepare 已把 `confirmationToken`/`serverSubmitArgs.values`/`sessionId`/`requestId` 全套落盘到 `/tmp/kjptai_confirm_params.json`（并留一份按工具快照 `/tmp/kjptai_confirm_params.<tool>.json`），用户确认后**直接复用提交、不再 prepare**——命令：`python kjptai_prepare.py --submit-cached --tool review_requirement`（**推荐带 `--tool`**：受理+评审连跑时读评审自己的快照，不会误用受理环节的令牌；不带则读通用文件）。脚本读取缓存、以服务端规范化 values 为权威合并全字段，一次提交落库，省去「re-prepare」的 1 次 HTTP 往返且 **requestId 保持稳定**（重试语义清晰）。缓存缺失/字段不全时脚本明确报错（并打印实际读取的缓存路径）提示回退 prepare-only 流程，不会静默失败。
+
+**兜底方式**（`--submit-cached` 不可用时）：① 重新运行 `kjptai_prepare.py --submit`（re-prepare + auto-submit）；② 或通过 MCP 工具提交，但**必须从 `/tmp/kjptai_confirm_params.json` 的 `serverSubmitArgs.values` 完整展开所有字段**（含 `importantDemand`/`wordCount` 等服务端补字段，禁止手动挑选子集），附加 `confirmationToken` + `expectedUpdateTime` + `requestId` + `confirmed=true` + `_meta.sessionId`。评审通过（讨论中→待拆分）。
 
 > ⛔ **R2611050089 教训**：通过 MCP 工具通道手动提交 `review_requirement` 时，仅传了 `subdivisionType`/`isService`/`title`/`reviewDeliveryTime`/`summaryType`/`reviewType`/`mettingSummary` 七个字段，**漏传 `importantDemand`/`wordCount`** → 服务端报 "Confirmed values changed; prepare again" 首提失败。根因：`serverSubmitArgs.values` 含 9+ 字段，手动构造易遗漏。**修复**：改用 `--submit` 一步模式，脚本自动合并 `serverSubmitArgs.values` 全字段，一次成功。
 
@@ -366,6 +404,8 @@ ENDJSON
 
 运行 `kjptai_prepare.py --tool add_requirement_review_minutes --args '<参数 JSON>'`，打印摘要并写令牌文件。
 
+> 🚀 **推荐 `--md` 一键组参 + 自动提交（2026-12-15 P1）**：`kjptai_prepare.py --tool add_requirement_review_minutes --md "<需求MD路径>" --submit` 直接由 MD 生成 `demandId`/`title`/`reviewType`/`summaryType`/`mettingSummary` 并一步落库（补纪要不推进状态，故默认自动提交）；纪要内容取 MD 当前内容，不依赖起草记忆。
+
 > ⚡ **默认自动提交（P0-1）**：prepare 提取令牌后**直接进入 6b 提交**，不等待用户对话确认（补纪要不推进状态、风险极低）；仅当用户显式要求「先给我看摘要再确认」时才暂停等待确认。提交后向用户展示摘要与纪要 ID 即可。
 
 > ⚠️ **与 `review_requirement` 的区别**：`review_requirement` =「完成评审」按钮（讨论中→待拆分，含评审表单）；`add_requirement_review_minutes` = 单独新增一条会议纪要（**状态不变**，适用于已评审完成后的纪要补充/更新）。两者纪要正文（mettingSummary）构造规则一致。
@@ -396,7 +436,7 @@ ENDJSON
 12. **幂等分派（核心铁律）**：每次执行前必须 `query_requirement_flow` 读取真实状态，按状态分派——**已受理（讨论中/待拆分）跳过受理**、**已评审（待拆分）跳过评审**、**已评审仅新增会议纪要**（add_requirement_review_minutes）。严禁对已受理需求重复 `accept_requirement`、对已评审需求重复 `review_requirement`；
 13. **单次单需求**：一次只处理一个需求；
 14. **ToolSearch 懒加载**：默认信任已知 `mcp__kjptai__*` 工具名直接调用；仅当返回参数校验失败再 `ToolSearch` 刷新 schema；
-15. **本地同步收敛**：受理/评审落库并提交成功后（默认模式含 Step 5 验证，`--yes` 模式跳过 Step 5 但落库已成功），**单次**更新本地 MD 文档 `status`/`平台状态` 字段 + 写 memory（避免多次 Edit）；
+15. **本地同步收敛**：受理/评审落库并提交成功后（默认模式含 Step 5 验证，`--yes` 模式跳过 Step 5 但落库已成功），**单次**更新本地 MD 文档 `status`/`平台状态` 字段 + 写 memory（避免多次 Edit）。**已自动化**：`kjptai_prepare.py --md … --sync-md` 落库成功后一次性回写 `status`（受理→讨论中 / 评审→待拆分）、`updated`、`review_delivery_time`、`plan_month`（幂等、值未变不写盘；只改 front matter，不碰正文），禁止再手工多次 Edit front matter；`--sync-md` 不可用时回退手工单次 Edit；口径留痕也可单独用 `md_preflight.py --sync-caliber md|platform`；
 16. **令牌提取方式（实测结论，2026-08-28 校正）**：`accept_requirement` / `review_requirement` 的 prepare 经 MCP 工具通道**不直出 `confirmationToken`**（工具渲染层只显示文本摘要，令牌藏在 `structuredContent.data` 不可见；与 `start_technical_evaluation` 同现象）。提交前**必须**按「单 prepare 原则」章节用 `kjptai_prepare.py` HTTP 直连提取令牌，不得改为工具通道 prepare（否则丢令牌、提交失败）；令牌不落盘、仅本机会话参数文件供提交复用。
 17. **执行后优化点输出（每次执行必做，对齐 ba-to-dev 规则 16）**：每次实际执行 `/gtht-accept-review` 完成受理/评审/补纪要后，在最终回复中**必须新增「🔧 本技能优化点」小节**，主动输出本次执行暴露的优化点，持续驱动技能迭代。输出采用四段式模板：
     - **① 执行摘要**：本次执行总耗时、执行的写操作（受理/评审/补纪要）与状态流转（如 讨论中→待拆分）；
@@ -413,7 +453,7 @@ ENDJSON
     - **根因**：MCP 工具通道手动提交时，`review_requirement` 的 `serverSubmitArgs.values` 含 9+ 字段（`subdivisionType`/`isService`/`title`/`reviewDeliveryTime`/`summaryType`/`reviewType`/`mettingSummary`/`importantDemand`/`wordCount`），Agent 手动构造易遗漏服务端补字段（如 `importantDemand`/`wordCount`），导致 "Confirmed values changed; prepare again" 首提失败、需重 prepare 多花 1 轮往返。`--submit` 模式自动合并 `serverSubmitArgs.values` 全字段，零遗漏。
     - **适用场景**：
       - **连跑/`--yes`/`--merge` 模式**：评审步骤复用受理确认，**直接用 `--submit`**（省 4c 单独提交往返）；
-      - **两段式**：4b prepare-only 展示摘要 → 用户确认 → 4c 可选 re-prepare `--submit`（最可靠）或 MCP 工具提交（须完整展开 `serverSubmitArgs.values`）；
+      - **两段式**：4b prepare-only 展示摘要 → 用户确认 → 4c **首选 `kjptai_prepare.py --submit-cached`**（复用首轮令牌/values 直接提交，不重复 prepare、requestId 稳定；2026-12-15 P2）；缓存不可用时回退 re-prepare `--submit` 或 MCP 工具提交（须完整展开 `serverSubmitArgs.values`）；
       - **受理（`accept_requirement`）**：仅需 `demandId` + 令牌，MCP 工具提交较稳定（R2611050089 实测一次成功），`--submit` 同样可用但不强制。
     - **长 HTML 传参**：`mettingSummary` 含 3KB+ HTML 时，**先写 args 到 `/tmp/review_args.json` 再 `--args "$(cat /tmp/review_args.json)"`**，避免 shell 内联转义错误（`<br>`/`<p>`/`&nbsp;` 与 shell 引号冲突）。
 22. **评审纪要素以 MD 实时内容为准，严禁依赖起草时记忆（P1，2026-11-12 R2611110028 实测沉淀）**：评审纪要的「研发人员」「预计上线日期」等要素，**一律以 `scripts/md_to_review_html.py` 本轮实时读取的 MD 当前内容为准**，**严禁**依赖 ba-to-dev 起草/落盘阶段的记忆值——用户可能在会话期间或落盘后修订 MD。本需求实测：起草时记忆为「技术研发部 **×××** / 预计 **2027年1月**上线」，但文档实际已被用户修订为「技术研发部 **张醒** / 预计 **2026年12月**上线」，脚本实时读取方向正确。执行要点：① **必先**运行 `md_to_review_html.py <MD 路径>` 输出实时 HTML 纪要，以其为唯一事实来源提取研发人员、预计上线日期，并主动与起草记忆比对，识别文档是否被用户修订；② 若脚本输出与起草记忆不符（×××→真实研发人员、上线日期变更等），**以脚本实时读取的 MD 为准直接采用**，无需返回文档重新肉眼核对或质疑脚本（脚本方向正确）；③ 据此同步刷新 `reviewDeliveryTime`（取脚本实时「预计上线日期」月末 − 14 天），保证评审落库与文档当前内容一致。

@@ -49,21 +49,36 @@ if hasattr(sys.stdout, "buffer"):
 OBSIDIAN_DEMAND = Path("/Volumes/Macintosh HD_Data/obsidian/100_Projects/需求分析")
 INTERFACE_DB = Path("/Volumes/Macintosh HD_Data/WorkBuddy/需求分析/rules-raw/.interface_store.db")
 SUBSCRIPTION_DB = Path("/Volumes/Macintosh HD_Data/WorkBuddy/需求分析/rules-raw/.subscription_matrix.db")
-BA_SCRIPTS = Path("/Users/wujin/.chat/skills/ba-to-dev/scripts")
+BA_SCRIPTS = Path.home() / ".workbuddy/skills/ba-to-dev/scripts"
+BA_GRAPH_KB = Path.home() / ".workbuddy/skills/ba-to-dev/references/graph_lookup.md"
 CBM_BIN = Path.home() / ".local/bin/codebase-memory-mcp"
+CBM_CACHE_DIR = Path.home() / ".cache/codebase-memory-mcp"
 OPENVIKING_SCRIPT = Path("/Users/wujin/.workbuddy/skills/openviking-query/openviking_mcp.py")
 DBQ_BIN = Path("/usr/local/bin/dbq")
 SKILL_DIR = Path(__file__).resolve().parent.parent
 CACHE_DIR = SKILL_DIR / ".cache"
 
+# CBM 图谱真实注册名（2026-12-23 list_projects 实测：dys 已重建，注册名即为 "dys"）
 PROJECTS = {
     "jzjy": "Volumes-Macintosh-HD_Data-Project-jzjy-spbsrc",
-    "dys": "Volumes-Macintosh-HD_Data-Project-dys-branches-master-tree",
+    "dys": "dys",
     "jzqs": "Volumes-Macintosh-HD_Data-Project-jzqs-src-src",
     "cszx": "jygl_sys_cszx",
     "grc": "Volumes-Macintosh-HD_Data-Project-grc",
 }
+REPO_ROOTS = {
+    "jzjy": Path("/Volumes/Macintosh HD_Data/Project/jzjy/spbsrc"),
+    "dys": Path("/Volumes/Macintosh HD_Data/Project/dys/branches/master/tree"),
+    "jzqs": Path("/Volumes/Macintosh HD_Data/Project/jzqs/src/src"),
+    "cszx": Path("/Volumes/Macintosh HD_Data/Project/jygl/jygl_sys"),
+    "grc": Path("/Volumes/Macintosh HD_Data/Project/grc"),
+}
+GBK_PROJECTS = {"jzjy", "cszx"}
 DBQ_PROFILES = {"jzjy": "jzjy_sit", "dys": "dys95", "jzqs": "jzqs_sit", "cszx": "cszx_sit"}
+SYSTEM_TO_PROJECT = {
+    "集中交易": "jzjy", "低延时": "dys", "集中清算": "jzqs",
+    "交易参数": "cszx", "参数中心": "cszx", "全局风控": "grc", "GRC": "grc",
+}
 
 # 默认自动多域并行（用户 2026-11-13 确认）
 DEFAULT_PROJECTS = ["jzjy", "dys", "jzqs"]
@@ -153,6 +168,152 @@ FAMILY_CLARIFY_THRESHOLD = 12       # 同族接口 ≥12 条视为概念多义�
 FILE_CODE_TOKEN = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,2}\d{1,4}|\d{5,9})(?![A-Za-z0-9])")
 NOISE_CBM = re.compile(r"(makefile|RWSemaphore|kcpd_sync)", re.I)
 ASCII_IDENT = re.compile(r"^[A-Za-z0-9_.:-]+$")
+_KB_SYM_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]{3,})`")
+
+
+def _merge_ba_kb_keywords():
+    """自动吸收 ba-to-dev/references/graph_lookup.md §8 预映射字典，避免两处字典割裂。"""
+    if not BA_GRAPH_KB.is_file():
+        return
+    existing = {ph for ph, _ in KEYWORD_MAP}
+    extra = []
+    try:
+        for ln in BA_GRAPH_KB.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if not ln.startswith("|") or ln.startswith("| :") or ln.startswith("| 业务概念"):
+                continue
+            cells = [c.strip() for c in ln.strip("|").split("|")]
+            if len(cells) < 3:
+                continue
+            concept = cells[0].strip("*_ ")
+            domain = cells[1].lower()
+            syms = [s for s in dict.fromkeys(_KB_SYM_RE.findall(cells[2]))
+                    if s.lower() not in {"select", "where", "from", "and", "in", "null"}]
+            if not concept or not syms:
+                continue
+            if concept not in existing:
+                extra.append((concept, syms[:3]))
+                existing.add(concept)
+            for pr in PROJECTS:
+                if pr in domain and (concept, pr) not in PROJECT_KW_OVERRIDE:
+                    PROJECT_KW_OVERRIDE[(concept, pr)] = syms[0]
+        # 长短语优先，插在通用单字/双字词之前
+        extra.sort(key=lambda x: -len(x[0]))
+        KEYWORD_MAP[8:8] = extra
+    except Exception:                                            # noqa: BLE001
+        pass
+
+
+_merge_ba_kb_keywords()
+
+
+# ---------------------------------------------------------------- 代码逆向取证工具（GBK/UTF-8 安全）
+def _decode_file_lines(path: Path, prefer_gbk=False):
+    raw = path.read_bytes()
+    encs = ("gb18030", "utf-8") if prefer_gbk else ("utf-8", "gb18030")
+    for enc in encs:
+        try:
+            return raw.decode(enc).splitlines()
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace").splitlines()
+
+
+def resolve_repo_file(file_path: str, project: str = None):
+    """解析源码路径：支持绝对路径、单项目相对路径、或跨五仓自动定位。"""
+    p = Path(file_path)
+    if p.is_file():
+        proj = next((k for k, r in REPO_ROOTS.items() if str(p).startswith(str(r))), project)
+        return p, proj
+    order = ([project] if project in REPO_ROOTS else []) + [k for k in REPO_ROOTS if k != project]
+    for k in order:
+        cand = REPO_ROOTS[k] / file_path.lstrip("/")
+        if cand.is_file():
+            return cand, k
+    return None, project
+
+
+def read_source_snippet(file_spec: str, project: str = None, context: int = 35):
+    """读取源码片段（自动 GBK/UTF-8 解码 + 精确行号）。
+    file_spec 格式：path:start-end | path:line | path
+    """
+    m = re.match(r"^(.+?):(\d+)(?:-(\d+))?$", file_spec.strip())
+    if m:
+        fpath, start_l, end_l = m.group(1), int(m.group(2)), (int(m.group(3)) if m.group(3) else None)
+    else:
+        fpath, start_l, end_l = file_spec.strip(), 1, 120
+    real_p, proj = resolve_repo_file(fpath, project)
+    if not real_p:
+        return f"(未找到源码文件: {fpath})"
+    lines = _decode_file_lines(real_p, prefer_gbk=(proj in GBK_PROJECTS))
+    total = len(lines)
+    if end_l is None:
+        s = max(1, start_l - min(15, context // 2))
+        e = min(total, start_l + context)
+    else:
+        s, e = max(1, start_l), min(total, end_l)
+    # 防止一次吐出过多行淹没上下文
+    if e - s > 160:
+        e = s + 160
+    rel = str(real_p)
+    if proj in REPO_ROOTS:
+        try:
+            rel = f"[{proj}] {real_p.relative_to(REPO_ROOTS[proj])}"
+        except ValueError:
+            pass
+    out = [f"// 源码：{rel}:{s}-{e}（总 {total} 行，编码={'GBK' if proj in GBK_PROJECTS else 'UTF-8'}）"]
+    for i in range(s, e + 1):
+        out.append(f"{i:6d} | {lines[i - 1]}")
+    return "\n".join(out)
+
+
+def extract_code_locations(cbm_text: str, max_hits: int = 3):
+    """从图谱/grep 输出中提取高置信度 (文件路径, 起始行, 结束行或None) 列表。"""
+    locs, seen = [], set()
+    for ln in str(cbm_text or "").splitlines():
+        if NOISE_CBM.search(ln):
+            continue
+        m = re.search(r"([A-Za-z0-9_./-]+\.(?:cpp|cc|cxx|h|hpp|sql|xml)):(\d+)(?:-(\d+))?", ln)
+        if m:
+            s_ln = int(m.group(2))
+            e_ln = int(m.group(3)) if m.group(3) else None
+            key = (m.group(1), s_ln // 30)
+            if key not in seen:
+                seen.add(key)
+                locs.append((m.group(1), s_ln, e_ln))
+                if len(locs) >= max_hits:
+                    break
+    return locs
+
+
+def gbk_grep_search(project: str, keyword: str, limit: int = 15):
+    """集中交易/参数中心 GBK 源码安全中文检索（LC_ALL=C + iconv，防 macOS UTF-8 grep 静默跳过）。"""
+    root = REPO_ROOTS.get(project)
+    if not root or not root.is_dir():
+        return f"(代码仓不存在: {project})"
+    sub = root / PROJECT_PATH_FILTER[project] if project in PROJECT_PATH_FILTER and (root / PROJECT_PATH_FILTER[project]).is_dir() else root
+    try:
+        pat = keyword.encode("gb18030") if project in GBK_PROJECTS else keyword.encode("utf-8")
+        env = dict(os.environ, LC_ALL="C")
+        cmd = [
+            "grep", "-rn", "-F", "--include=*.cpp", "--include=*.h", "--include=*.sql", "--include=*.xml",
+            "--exclude-dir=.svn", "--exclude-dir=.git", "-m", "3",
+        ]
+        # 通过 bytes 参数传给 grep（macOS/POSIX 接受原生字节串）
+        p = subprocess.run(
+            [c.encode("utf-8") for c in cmd] + [pat, str(sub).encode("utf-8")],
+            capture_output=True, timeout=18, env=env,
+        )
+        raw = p.stdout
+        if not raw:
+            return f"(GBK/UTF-8 grep 在 {project} 中 0 命中: {keyword})"
+        dec = "gb18030" if project in GBK_PROJECTS else "utf-8"
+        lines = raw.decode(dec, errors="replace").splitlines()[:limit]
+        cleaned = [ln.replace(str(root) + "/", "") for ln in lines]
+        return "\n".join(cleaned)
+    except subprocess.TimeoutExpired:
+        return f"(grep 超时 18s: {project}/{keyword})"
+    except Exception as e:                                       # noqa: BLE001
+        return f"(grep 失败: {e})"
 
 
 # ---------------------------------------------------------------- 缓存
@@ -421,26 +582,145 @@ def _cbm_run(args, timeout):
         return f"(CBM 调用失败: {e})"
 
 
-def query_cbm(project, query, mode="search", direction=None, depth=2, timeout=None):
-    """L2 代码图谱：search_graph (BM25) / trace_path，兼容旧调用"""
+def _cbm_db_path(project):
+    project_name = PROJECTS.get(project) or project
+    p = CBM_CACHE_DIR / f"{project_name}.db"
+    return p if p.is_file() else None
+
+
+def query_graph_sqlite(project, query, limit=10, path_filter=None):
+    """L2 第一优先：毫秒级只读直查本地 CBM 知识图谱 SQLite（~40ms，比 CLI 快 70x+、比 grep 快 200x+）。
+    返回 (formatted_text, hit_count)；无本地 .db 或异常返回 (None, 0) 以便平滑降级 CLI。
+    """
+    db = _cbm_db_path(project)
+    if not db or not query:
+        return None, 0
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        cur = conn.cursor()
+        pf_sql = " AND file_path LIKE ?" if path_filter else ""
+        pf_arg = (f"{path_filter}%",) if path_filter else ()
+        # 1) 优先按符号名精确/包含匹配（Function/Method/Class 优先）
+        rows = cur.execute(
+            f"SELECT label, name, file_path, start_line, end_line, qualified_name "
+            f"FROM nodes WHERE label IN ('Method','Function','Class','Struct','Interface') "
+            f"AND (name = ? OR name LIKE ?){pf_sql} "
+            f"ORDER BY (name = ?) DESC, length(name) ASC LIMIT ?",
+            (query, f"%{query}%", *pf_arg, query, limit),
+        ).fetchall()
+        # 2) 若符号名未命中，再用 nodes_fts 全文索引检索（过滤纯特殊字符防 FTS 语法错）
+        if not rows:
+            fts_q = re.sub(r"[^A-Za-z0-9_\u4e00-\u9fff]+", " ", query).strip()
+            if fts_q:
+                try:
+                    rows = cur.execute(
+                        f"SELECT n.label, n.name, n.file_path, n.start_line, n.end_line, n.qualified_name "
+                        f"FROM nodes_fts f JOIN nodes n ON n.id = f.rowid "
+                        f"WHERE nodes_fts MATCH ?{pf_sql} "
+                        f"AND n.label IN ('Method','Function','Class','Struct','Interface') "
+                        f"ORDER BY bm25(nodes_fts) LIMIT ?",
+                        (fts_q, *pf_arg, limit),
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    rows = []
+        # 3) 若限定 path_filter 后 0 命中，放宽到全项目重查一次
+        if not rows and path_filter:
+            rows = cur.execute(
+                "SELECT label, name, file_path, start_line, end_line, qualified_name "
+                "FROM nodes WHERE label IN ('Method','Function','Class','Struct','Interface') "
+                "AND name LIKE ? ORDER BY length(name) ASC LIMIT ?",
+                (f"%{query}%", limit),
+            ).fetchall()
+        conn.close()
+        if not rows:
+            return "(CBM 图谱 0 命中)", 0
+        lines = []
+        for label, name, fpath, sl, el, qn in rows:
+            span = f"{sl}-{el}" if (sl and el and el >= sl) else str(sl or 1)
+            lines.append(f"[{label}] {name} | {fpath}:{span} | qn={qn}")
+        return "\n".join(lines), len(rows)
+    except Exception:                                            # noqa: BLE001
+        return None, 0
+
+
+def trace_graph_sqlite(project, func_name, direction="outbound", limit=15):
+    """毫秒级只读直查本地 CBM 图谱 edges 表（~70ms），替代慢速 CLI trace_path。"""
+    db = _cbm_db_path(project)
+    if not db or not func_name:
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        cur = conn.cursor()
+        nodes = cur.execute(
+            "SELECT id, name, file_path, start_line, end_line, qualified_name "
+            "FROM nodes WHERE (name = ? OR qualified_name = ?) "
+            "AND label IN ('Method','Function') LIMIT 3",
+            (func_name, func_name),
+        ).fetchall()
+        if not nodes:
+            conn.close()
+            return "(CBM 图谱未定位函数节点)"
+        out = []
+        for nid, name, fpath, sl, el, qn in nodes:
+            out.append(f"入口: {name} ({fpath}:{sl}-{el})")
+            if direction in ("outbound", "both"):
+                callees = cur.execute(
+                    "SELECT DISTINCT e.type, n2.name, n2.file_path, n2.start_line "
+                    "FROM edges e JOIN nodes n2 ON n2.id = e.target_id "
+                    "WHERE e.source_id = ? AND e.type IN ('CALLS','HTTP_CALLS','ASYNC_CALLS') LIMIT ?",
+                    (nid, limit),
+                ).fetchall()
+                if callees:
+                    out.append("  outbound(" + str(len(callees)) + "): " +
+                               "; ".join(f"{c[1]}({c[2]}:{c[3]})" for c in callees))
+            if direction in ("inbound", "both"):
+                callers = cur.execute(
+                    "SELECT DISTINCT e.type, n1.name, n1.file_path, n1.start_line "
+                    "FROM edges e JOIN nodes n1 ON n1.id = e.source_id "
+                    "WHERE e.target_id = ? AND e.type IN ('CALLS','HTTP_CALLS','ASYNC_CALLS') LIMIT ?",
+                    (nid, limit),
+                ).fetchall()
+                if callers:
+                    out.append("  inbound(" + str(len(callers)) + "): " +
+                               "; ".join(f"{c[1]}({c[2]}:{c[3]})" for c in callers))
+        conn.close()
+        return "\n".join(out)
+    except Exception:                                            # noqa: BLE001
+        return None
+
+
+def query_cbm(project, query, mode="search", direction=None, depth=2, timeout=None, path_filter=None):
+    """L2 代码知识图谱优先：本地 SQLite 图谱直查 (~40ms) → 降级 CBM CLI search_graph/trace_path。"""
+    if mode == "trace":
+        if direction not in ("inbound", "outbound", "both"):
+            direction = "inbound"
+        fast_tr = trace_graph_sqlite(project, query, direction=direction)
+        if fast_tr is not None:
+            return fast_tr
+        if not CBM_BIN.exists():
+            return None
+        timeout = timeout or TIMEOUTS["cbm"]
+        project_name = PROJECTS.get(project) or project
+        args = ["trace_path", "--project", project_name, "--function-name", query,
+                "--direction", direction, "--depth", str(depth),
+                "--limit", "15", "--format", "tree"]
+        return _cbm_run(args, timeout)
+
+    # 图谱符号检索：优先本地只读 SQLite 直查
+    fast_txt, _ = query_graph_sqlite(project, query, limit=12, path_filter=path_filter)
+    if fast_txt is not None:
+        return fast_txt
     if not CBM_BIN.exists():
         return None
     timeout = timeout or TIMEOUTS["cbm"]
     project_name = PROJECTS.get(project) or project
-    if mode == "trace":
-        if direction not in ("inbound", "outbound", "both"):
-            direction = "inbound"
-        args = ["trace_path", "--project", project_name, "--function-name", query,
-                "--direction", direction, "--depth", str(depth),
-                "--limit", "15", "--format", "tree"]
-    else:
-        args = ["search_graph", "--project", project_name, "--query", query,
-                "--limit", "15", "--format", "tree"]
+    args = ["search_graph", "--project", project_name, "--query", query,
+            "--limit", "15", "--format", "tree"]
     return _cbm_run(args, timeout)
 
 
 def query_cbm_code(project, pattern, timeout=None, limit=8, path_filter=None):
-    """L2 精准模式：search_code (grep) —— 中文概念映射成英文标识符后必用此模式"""
+    """L2 兜底模式：仅当图谱 0 命中（如功能号/字面量/注释）时才调用 search_code grep。"""
     if not CBM_BIN.exists():
         return None
     timeout = timeout or TIMEOUTS["cbm"]
@@ -598,9 +878,12 @@ def render(conclusion, evidence_rows, impact_rows, mode="text", extra=None):
 
 # ---------------------------------------------------------------- 主流程
 def main():
-    ap = argparse.ArgumentParser(description="业务逻辑智能问答 + 证据链工具 (并行加速版)")
-    ap.add_argument("question", help="业务问题 / 业务概念 / 功能号 / 英文函数名")
+    ap = argparse.ArgumentParser(description="业务逻辑智能问答 + 代码逆向证据链工具 (v3)")
+    ap.add_argument("question", nargs="?", default="", help="业务问题 / 业务概念 / 功能号 / 英文函数名")
     ap.add_argument("--all", action="store_true", help="全域检索（默认亦为全域；保留兼容）")
+    ap.add_argument("--reverse", action="store_true", help="代码逆向解读模式：自动拉取命中入口的真实源码上下文（GBK/UTF-8 自动解码）+ outbound 调用链")
+    ap.add_argument("--snippet", default=None, help="直接读取源码片段（自动 GBK/UTF-8 解码 + 行号），格式 path:start-end 或 path:line")
+    ap.add_argument("--gbk-grep", default=None, help="GBK/UTF-8 安全中文源码检索（LC_ALL=C + iconv 兜底），须配合 --project（默认 jzjy）")
     ap.add_argument("--json", action="store_true", help="结构化 JSON 输出")
     ap.add_argument("--code", action="store_true", help="按功能号/文件号查询接口")
     ap.add_argument("--project", default=None, help="单域检索，覆盖默认多域（jzjy/dys/jzqs/cszx/grc）")
@@ -610,6 +893,7 @@ def main():
     ap.add_argument("--db-sql", default=None, help="[L3] 直查 SQL（值实证，不缓存）")
     ap.add_argument("--no-db", action="store_true", help="关闭 L3 数据库检索")
     ap.add_argument("--no-rule", action="store_true", help="关闭 L4 业务规则检索")
+    ap.add_argument("--with-rule", action="store_true", help="--reverse 模式下强制启用 L4 业务规则检索（默认跳过以保 <1s 极速）")
     ap.add_argument("--fast", action="store_true", help="快速模式：仅 L1 接口库 + L4 业务规则")
     ap.add_argument("--trace", action="store_true", help="额外跑 trace_path 影响范围（默认关闭以提速）")
     ap.add_argument("--verbose", action="store_true", help="证据摘要不截断（默认上限 600 字符）")
@@ -626,7 +910,20 @@ def main():
     if args.cbm_timeout:
         TIMEOUTS["cbm"] = args.cbm_timeout
 
-    q = args.question.strip()
+    # 直通模式 1：直接读源码片段（支持 GBK/UTF-8 自动解码 + 行号）
+    if args.snippet:
+        print(read_source_snippet(args.snippet, project=args.project))
+        sys.exit(0)
+    # 直通模式 2：GBK 安全中文 grep
+    if args.gbk_grep:
+        proj = args.project or "jzjy"
+        print(gbk_grep_search(proj, args.gbk_grep))
+        sys.exit(0)
+
+    q = (args.question or "").strip()
+    if not q:
+        ap.print_help()
+        sys.exit(2)
     t_start = time.perf_counter()
     projects = ([args.project] if args.project else
                 [x.strip() for x in args.projects.split(",") if x.strip()] if args.projects else
@@ -678,6 +975,18 @@ def main():
         conclusion += f"；另有同族接口 {len(family['extras'])} 条（按 %{core}% 自动扩展，见证据链）"
 
     kw, kw_alt, kw_reason = derive_keywords(q, iface_fields)
+    # 固化缺陷 ①：文件接口命中时，自动把主代码域切到文件所属系统并用 table_name 作代码检索词
+    if ifaces and not args.project and FILE_CODE_TOKEN.search(q):
+        top_iface = ifaces[0]
+        tbl = (top_iface["table_name"] or "").strip() if "table_name" in top_iface.keys() else ""
+        sys_n = top_iface["system_name"] or ""
+        mapped_pr = next((pr for k, pr in SYSTEM_TO_PROJECT.items() if k in sys_n), None)
+        if mapped_pr and mapped_pr in PROJECTS:
+            main_project = mapped_pr
+            projects = [mapped_pr] + [p for p in projects if p != mapped_pr]
+        if tbl and len(tbl) >= 4:
+            kw = tbl
+            kw_reason = f"文件接口 {top_iface['code']} 表名 table_name={tbl}"
     kw_main = project_keyword(q, main_project) or kw
     main_path_filter = PROJECT_PATH_FILTER.get(main_project)
     code_mode = (not args.fast) and bool(kw_main)
@@ -689,36 +998,39 @@ def main():
     def add(name, fn, key=None, ttl=0):
         jobs.append({"name": name, "fn": fn, "key": key, "ttl": ttl})
 
-    if not args.fast:
+    if not args.fast and not args.reverse:
         add("L0 需求反查", lambda: query_demand_ref(q),
             f"demand|{q}|{OBSIDIAN_DEMAND}", CACHE_TTL["demand"])
 
-    if not args.no_rule:
+    # --reverse 模式聚焦代码知识图谱极速逆向，默认跳过 7.5s 的 openviking 冷启动（--with-rule 可显式开启）
+    if not args.no_rule and (not args.reverse or args.with_rule):
         add("L4 业务规则 openviking find", lambda: query_openviking(q, "find"),
             f"rule|find|{q}", CACHE_TTL["rule"])
 
     if code_mode:
         kw_query = kw.replace("_", " ")
         tt = TIMEOUTS["cbm"]
-        # 主域用 grep 精准命中真实符号；辅域改 BM25 快查
-        # （大项目 grep 全库约 12-22s，会拖垮并行关键路径）
-        add(f"L2 代码图谱 CBM[{main_project}] search_code({kw_main})",
-            lambda: query_cbm_code(main_project, kw_main, path_filter=main_path_filter),
-            f"cbm|code|{main_project}|{kw_main}|pf{main_path_filter}|t{tt}", CACHE_TTL["cbm"])
-        # 备选词默认不跑（已实证在主域 0 命中，多一个全库 grep 会争抢 IO 拖慢关键路径）
+        # 代码知识图谱优先（2026-12-26 提速升级）：
+        # 主域与辅域统一先走毫秒级本地图谱直查 (~40ms)，彻底消灭 search_code 12s 超时瓶颈；
+        # 仅当图谱 0 命中时（由 --reverse 兜底或数字功能号）才回退 grep。
+        add(f"L2 代码图谱 CBM[{main_project}] graph({kw_main})",
+            lambda: query_cbm(main_project, kw_main, "search", path_filter=main_path_filter),
+            f"cbm|graph_v3|{main_project}|{kw_main}|pf{main_path_filter}", CACHE_TTL["cbm"])
         if kw_alt and args.verbose:
             add(f"L2 代码图谱 CBM[{main_project}] 备选({kw_alt[0]})",
-                lambda: query_cbm_code(main_project, kw_alt[0], path_filter=main_path_filter),
-                f"cbm|code|{main_project}|{kw_alt[0]}|pf{main_path_filter}|t{tt}", CACHE_TTL["cbm"])
+                lambda: query_cbm(main_project, kw_alt[0], "search", path_filter=main_path_filter),
+                f"cbm|graph_v3|{main_project}|{kw_alt[0]}|pf{main_path_filter}", CACHE_TTL["cbm"])
         for pr in projects[1:]:
-            add(f"L2 代码图谱 CBM[{pr}] search_graph({kw_query})",
-                lambda pr=pr: query_cbm(pr, kw_query, "search", timeout=min(tt, 8)),
-                f"cbm|graph|{pr}|{kw_query}|t{tt}", CACHE_TTL["cbm"])
+            pr_kw = project_keyword(q, pr) or kw_query
+            add(f"L2 代码图谱 CBM[{pr}] graph({pr_kw})",
+                lambda pr=pr, pr_kw=pr_kw: query_cbm(pr, pr_kw, "search", timeout=min(tt, 8)),
+                f"cbm|graph_v3|{pr}|{pr_kw}", CACHE_TTL["cbm"])
         if args.trace and ASCII_IDENT.match(q):
             add("L2 影响范围 trace_path inbound",
                 lambda: query_cbm(main_project, q, "trace", "inbound"),
-                f"cbm|trace|{main_project}|{q}|t{tt}", CACHE_TTL["cbm"])
+                f"cbm|trace_v3|{main_project}|{q}", CACHE_TTL["cbm"])
 
+    # --reverse 模式默认跳过全多域 dbq 盲扫（显式指定 --db-table/--db-sql/--db-search-table 时照跑）
     if not args.no_db and not args.fast:
         if args.db_table:
             add(f"L3 数据库实证 dbq[{main_project}:{args.db_table}]",
@@ -731,7 +1043,7 @@ def main():
             add(f"L3 数据库实证 dbq[{main_project} 搜表 {args.db_search_table}]",
                 lambda: query_db(main_project, search_table=args.db_search_table),
                 f"db|search|{main_project}|{args.db_search_table}", CACHE_TTL["db"])
-        else:
+        elif not args.reverse:
             for pr in projects:
                 if pr in DBQ_PROFILES:
                     add(f"L3 数据库实证 dbq[{pr}] 搜表 {db_kw}",
@@ -782,6 +1094,45 @@ def main():
         elif name.startswith("L4") and v and not str(v).startswith("(openviking"):
             evidence.append((name, CONF_TRACEABLE, clip(v)))
 
+    # ---------- 代码逆向模式（--reverse）：图谱精准起止行号 → 直读真实源码 + 毫秒级 outbound 调用链
+    reverse_snippets = []
+    if args.reverse:
+        locs = []
+        first_sym = q if ASCII_IDENT.match(q) else None
+        for name, (v, _, _) in sorted(results.items()):
+            if name.startswith("L2") and v and not str(v).startswith("(CBM"):
+                pr_m = re.search(r"CBM\[([a-z]+)\]", name)
+                pr_tag = pr_m.group(1) if pr_m else main_project
+                if not first_sym:
+                    sm = re.search(r"\]\s+([A-Za-z_][A-Za-z0-9_]+)\s*\|", str(v))
+                    if sm:
+                        first_sym = sm.group(1)
+                for fpath, sl, el in extract_code_locations(v, max_hits=2):
+                    locs.append((pr_tag, fpath, sl, el))
+        # 仅当图谱 0 命中时，才回退到本地源码 grep 兜底定位
+        if not locs and main_project in REPO_ROOTS:
+            fallback_kw = kw_main or q
+            g_out = gbk_grep_search(main_project, fallback_kw, limit=6)
+            if not g_out.startswith("("):
+                evidence.append((f"L2 源码兜底 grep[{main_project}]", CONF_EMPIRICAL, clip(g_out)))
+                for fpath, sl, el in extract_code_locations(g_out, max_hits=2):
+                    locs.append((main_project, fpath, sl, el))
+        seen_f = set()
+        for pr_tag, fpath, sl, el in locs:
+            key = (pr_tag, fpath, sl // 30)
+            if key in seen_f:
+                continue
+            seen_f.add(key)
+            spec = f"{fpath}:{sl}-{el}" if el else f"{fpath}:{sl}"
+            snip = read_source_snippet(spec, project=pr_tag, context=40)
+            reverse_snippets.append(snip)
+            if len(reverse_snippets) >= 3:
+                break
+        if first_sym:
+            out_trace = query_cbm(main_project, first_sym, "trace", "outbound", depth=2, timeout=10)
+            if out_trace and not out_trace.startswith("(CBM"):
+                evidence.append((f"L2 图谱调用链 outbound[{main_project}:{first_sym}]", CONF_TRACEABLE, clip(out_trace)))
+
     clarification = [] if args.no_clarify else build_clarification(
         q, ifaces, cbm_values, dep, projects, kw, code_mode, family,
     )
@@ -800,7 +1151,13 @@ def main():
         "family": ({"core": family["core"], "total": family["total"],
                     "by_system": family["by_system"]} if family else None),
     }
+    if reverse_snippets:
+        extra["source_snippets"] = reverse_snippets
     print(render(conclusion, evidence, impact, "json" if args.json else "text", extra))
+    if reverse_snippets and not args.json:
+        print("\n📖 一手源码片段（自动解码 + 行号，供业务逻辑逆向翻译）")
+        for s in reverse_snippets:
+            print("\n```cpp\n" + s + "\n```")
     if args.json:
         sys.exit(0)
 

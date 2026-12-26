@@ -32,6 +32,11 @@
                             无该字段=存量文档，静默跳过不阻断；有则校验 64 位 hex 格式并与当前一二章实际 hash 比对，
                             不符告警「原文被改写/--force 未真正覆盖」。用 --emit-hash 计算写入值。
                             防 R2609220085「本地二章被改写、--force 未真正覆盖」类错误。
+  R13(P0) 评审纪要首行状态词: 首行禁含「待评审/待内部审核/评审日期以实际为准/待审核/以实际为准」等状态描述/占位词
+                            （2026-12-14 新增，防 R2612110086「首句写成待评审（…）」类错误）。规范要求不分状态一律固定句式
+                            「YYYY年MM月DD日经[受理人真名]与**[部门]**[提交人]和**技术研发部**…沟通评审通过」。
+                            收窄口径：存量历史格式变体（经与/受理人加粗/部门名后空格/日期单位数/沟通评审无"通过"）不纳入、
+                            全库零误伤，由 review_minutes_guide.md 硬约束①~⑦在生成时约束。--fix 不自动改写（真名需人工判定）。
 
 -- content-check 说明（2026-11-12 新增强化，防系统性幻觉）:
   * R7 依赖权威系统清单 /Volumes/Macintosh HD_Data/WorkBuddy/需求分析/rules-raw/system_list.csv（技能 P0#3 挂载，编码为 UTF-8）；
@@ -71,6 +76,11 @@ TS_RE = re.compile(r"^预计上线日期：")
 SEC_NO_RE = re.compile(r"^\s*\d+\.")
 # R4 附件清单标题：支持「附件清单」「**附件清单**」两种写法（2026-10-08 放宽，避免加粗标题误报）
 ATTACH_RE = re.compile(r"^(\*\*)?附件清单(\*\*)?$")
+# R13 评审纪要首行状态描述词（2026-12-14 新增，防「待评审（…）」类错误）：
+#   精准拦截「待评审/待内部审核/评审日期以实际为准/待审核/以实际为准」等描述性占位词。
+#   收窄口径：存量历史格式变体（经与、受理人加粗、部门名后空格、日期单位数）不纳入门禁，
+#   仅由 review_minutes_guide.md 硬约束①~⑦在生成时约束，避免全库 32 份误伤。
+_REVIEW_STATUS_BAD_RE = re.compile(r"待评审|待内部审核|评审日期以实际为准|待审核|以实际为准")
 # 被 --fix 成功修复的项的标记文案（main 统计时不计入失败）
 FIXED_MARK = "→ 已修复（--fix）"
 
@@ -243,6 +253,33 @@ def _extract_sys_tokens(text):
     return out
 
 
+def _sys_token_ok(tok, sys_names):
+    """R7 候选 token 归一化判定（2026-12-15 新增）。
+
+    修复两类误报：
+    ① 尾部括注：`低延时交易系统（KGBP）` → 去括注后 `低延时交易系统`（KGBP 归属规则
+       允许括注说明，见 SKILL P0#3「KGBP 归属规则」）；
+    ② 前缀粘连：正则 `[\\u4e00-\\u9fff]{2,50}系统` 会把紧邻的中文连接词一并吞入
+       （如「下发至低延时交易系统」「由集中清算系统」），此时以清单系统名结尾即视为命中。
+    ③ 低延时交易系统统称豁免（清单含其域变体时）。
+    """
+    t = re.sub(r"[（(][^）)]*[）)]\s*$", "", tok).strip()
+    cands = {t}
+    for s in sys_names:
+        if len(t) > len(s) and t.endswith(s):
+            cands.add(s)  # 前缀粘连：取清单系统名作为后缀匹配
+    if t.endswith("低延时交易系统"):
+        cands.add("低延时交易系统")  # 统称不单独登记在清单（仅有域变体），单独收敛
+    for c in cands:
+        if c in sys_names:
+            return True
+        if c == "低延时交易系统" and any(
+            s.startswith("低延时交易系统(") for s in sys_names
+        ):
+            return True
+    return False
+
+
 def check_file(path, fix=False):
     name = os.path.basename(path)
     problems = []  # (rule, level, desc)
@@ -302,15 +339,26 @@ def check_file(path, fix=False):
             nxt = item_pos[k + 1][0] if k + 1 < len(item_pos) else len(region)
             item_content[num] = region[e:nxt]
         if 2 in item_content and 8 in item_content:
-            def _sys_names(content):
+            def _sys_names(content, prefer_point_headers=False):
                 names = set()
+                if prefer_point_headers:
+                    # 第 8 项采用 (N) 系统全称：详述格式时，仅提取分点标题里的系统名，
+                    # 避免配合描述正文中提及主改造系统（如「接收集中清算系统下发」）引发误报。
+                    pts = [POINT_RE.match(ln) for ln in content.splitlines()]
+                    pts = [m for m in pts if m]
+                    if pts:
+                        for m in pts:
+                            head = re.split(r"[：:]", m.group(3), maxsplit=1)[0].strip()
+                            if head and head != "无":
+                                names.add(head)
+                        return names
                 # 标题行残留「：」冒号需纳入分隔符，避免冒号被误识别为系统名（2026-10-08 假阳性修复）
                 for tok in re.split(r"[,，、：:\s]+", content):
                     tok = tok.strip()
                     if tok and tok != "无":
                         names.add(tok)
                 return names
-            dup = sorted(_sys_names(item_content[2]) & _sys_names(item_content[8]))
+            dup = sorted(_sys_names(item_content[2]) & _sys_names(item_content[8], prefer_point_headers=True))
             for sys_name in dup:
                 problems.append(("R3", "P0",
                                  f"第8项【联测涉及系统】出现改造范围内系统「{sys_name}」，"
@@ -322,6 +370,23 @@ def check_file(path, fix=False):
                 problems.append(("R3", "P0",
                                  f"评审纪要小节标题与内容同行未换行: {m.group(1)}"))
                 break
+
+        # --- R13: 评审纪要首行固定句式（P0，2026-12-14 新增）---
+        # 首行 = region 第一个非空行。精准拦截本次错误根因（R2612110086）：
+        # 「待评审（需求处待内部审核，评审日期以实际为准）」这类状态描述/占位写法。
+        # 收窄口径：只拦「含状态描述词」或「有日期开头但缺…沟通评审通过结尾」两类；
+        # 存量历史变体（经与、受理人加粗、部门名后空格、日期单位数、空首行）一律放过，
+        # 避免全库误伤——那些由 review_minutes_guide.md 硬约束①~⑦在生成时约束，不靠门禁回溯。
+        first_line = next((l.strip() for l in region.splitlines() if l.strip()), "")
+        if _REVIEW_STATUS_BAD_RE.search(first_line):
+            problems.append(("R13", "P0",
+                             f"评审纪要首行含状态描述/占位词（待评审/待内部审核/以实际为准等）→ 违规: {first_line[:60]}；"
+                             "须改为固定句式「YYYY年MM月DD日经[受理人真名]与**[部门]**[提交人]和**技术研发部**[研发/×××]沟通评审通过」"
+                             "（不分状态，受理人内联、部门加粗+真姓名、研发未定留×××）"))
+        elif re.search(r"经\s*与", first_line):
+            problems.append(("R13", "P1",
+                             f"评审纪要首行出现「经与」缺受理人真名 → {first_line[:60]}；"
+                             "应将受理人内联在「经」与「与」之间（如「经吴进与…」）"))
 
     # ---- R4 末尾红线 & R5 分点缩进（联动 --fix 写回，2026-10-08 重构）----
     if bounds is not None:
@@ -352,6 +417,18 @@ def check_file(path, fix=False):
         if ts_idx is None:
             problems.append(("R4", "P0", "评审纪要缺少「预计上线日期：YYYY年MM月上线」行"))
         else:
+            # R4c 预计上线日期取值护栏（P1，2026-12-26 新增，防误用平台期望时间）：
+            # 校验是否偏离 created + 2 个月超过 ±1 个月；仅给 P1 复核提示，不阻断已有业务确认日期。
+            m_ts = re.search(r"预计上线日期：\s*(\d{4})年(\d{1,2})月", seg_lines[ts_idx])
+            m_cr = re.search(r"^created:\s*(\d{4})-(\d{1,2})-\d{1,2}", text, re.M)
+            if m_ts and m_cr:
+                ts_ym = int(m_ts.group(1)) * 12 + int(m_ts.group(2))
+                exp_ym = int(m_cr.group(1)) * 12 + int(m_cr.group(2)) + 2
+                if abs(ts_ym - exp_ym) > 1:
+                    ey, em = divmod(exp_ym - 1, 12)
+                    problems.append(("R4", "P1",
+                                     f"预计上线日期「{m_ts.group(1)}年{int(m_ts.group(2)):02d}月」偏离 created+2月"
+                                     f"（{ey}年{em + 1:02d}月）超 1 个月，请确认是否有业务确认来源（严禁直接取平台期望时间）"))
             skip_attach = False
             extra = []
             for l in seg_lines[ts_idx + 1:]:
@@ -372,35 +449,58 @@ def check_file(path, fix=False):
                 problems.append(("R4", "P0",
                                  f"预计上线日期之后存在多余内容行: {e}（严禁输出涉及系统等行）"))
 
-        # --- R5: 分点缩进（(N) 3 空格、① 5 空格，2026-12-11 方案 B 定稿）---
-        seg_a = seg_b = None
-        for i, line in enumerate(seg_lines):
-            if re.match(r"^\s*3\.", line) and "各系统改造功能" in line:
-                seg_a = i
-            elif seg_a is not None and SEC_NO_RE.match(line):
-                seg_b = i
-                break
-        if seg_a is not None and seg_b is None:
-            seg_b = len(seg_lines)
+        # --- R5: 分点缩进（方案 B 四档：项 0 / (N) 3 / 第4·8项子行 4 / ① 5）---
+        def _sec_range(sec_num, kw):
+            a = b = None
+            for idx, ln in enumerate(seg_lines):
+                if re.match(rf"^\s*{sec_num}\.", ln) and kw in ln:
+                    a = idx
+                elif a is not None and SEC_NO_RE.match(ln):
+                    b = idx
+                    break
+            if a is not None and b is None:
+                b = len(seg_lines)
+            return a, b
 
+        seg3_a, seg3_b = _sec_range(3, "各系统改造功能")
+        seg4_a, seg4_b = _sec_range(4, "前端界面")
+        seg8_a, seg8_b = _sec_range(8, "联测涉及系统")
+        sub4_ranges = [r for r in ((seg4_a, seg4_b), (seg8_a, seg8_b)) if r[0] is not None]
+
+        in_point_block = False
         for i, line in enumerate(seg_lines):
+            if SEC_NO_RE.match(line):
+                in_point_block = False
+                continue
             m = POINT_RE.match(line)
-            if m and m.group(1).count(" ") != 3:
-                new_lines[i] = f"   ({m.group(2)}) {m.group(3)}"
-                r5_changed = True
-            elif seg_a is not None and seg_a < i < (seg_b or len(seg_lines)):
+            if m:
+                in_point_block = True
+                if m.group(1).count(" ") != 3:
+                    new_lines[i] = f"   ({m.group(2)}) {m.group(3)}"
+                    r5_changed = True
+                continue
+            if seg3_a is not None and seg3_a < i < seg3_b:
                 c = CIRCLE_RE.match(line)
                 if c and c.group(1).count(" ") != 5:
                     new_lines[i] = f"     {c.group(2)} {c.group(3)}"
                     r5_changed = True
+                continue
+            # 第 4/8 项中紧跟 (N) 系统全称：之后的功能描述子行须为 4 空格（拦截 6/7/8 空格旧写法）
+            if in_point_block and any(a < i < b for a, b in sub4_ranges):
+                s = line.strip()
+                if s and not s.startswith("预计上线日期") and not s.startswith("---"):
+                    lead = len(line) - len(line.lstrip(" "))
+                    if lead != 4:
+                        new_lines[i] = f"    {s}"
+                        r5_changed = True
 
         if r5_changed:
             if fix:
                 problems.append(("R5", "P2",
-                                 "分点缩进已自动统一（(N) 分点 3 空格 / ① 功能点 5 空格）" + FIXED_MARK))
+                                 "分点缩进已自动统一（(N) 3 空格 / 第4·8项子行 4 空格 / ① 5 空格）" + FIXED_MARK))
             else:
                 problems.append(("R5", "P2",
-                                 "分点缩进不规范（(N) 分点应为 3 空格、① 功能点应为 5 空格），可用 --fix 自动修复"))
+                                 "分点缩进不规范（(N) 应 3 空格、第4·8项子行应 4 空格、① 应 5 空格），可用 --fix 自动修复"))
 
         # --- 联动写回（R4 删行与 R5 缩进统一原子生效，2026-10-08 修复原只改内存不写盘 bug）---
         if fix and (r4_changed or r5_changed):
@@ -460,11 +560,9 @@ def check_file(path, fix=False):
         if sys_names is not None:
             for tok in sorted(_extract_sys_tokens(region)):
                 if tok not in sys_names:
-                    # 低延时交易系统统称豁免：BA 阶段清单无独立域中不能精确带域，拆 Story 才区分域
-                    # （见 SKILL P0#3 补充说明）；清单内存在其域变体（如低延时交易系统(大集中-信创域)）
-                    if tok == "低延时交易系统" and any(
-                        s.startswith("低延时交易系统(") for s in sys_names
-                    ):
+                    # 低延时交易系统统称豁免 / 括注归一化 / 前缀粘连归一化
+                    # （见 SKILL P0#3 补充说明与「KGBP 归属规则」）
+                    if _sys_token_ok(tok, sys_names):
                         continue
                     problems.append(("R7", "P1",
                                      f"系统名「{tok}」不在 system_list.csv 清单中，"

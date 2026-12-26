@@ -1670,6 +1670,7 @@ def fill_section_add_popup(page, section_keyword, fill_actions, desc=""):
                     if(sel){ sel.click(); return 'select_clicked_th'; }
                 }
 
+                const items = Array.from(modalEl.querySelectorAll('.ant-form-item, .ant-row, li'));
                 for(const item of items){
                     const lbl = item.querySelector('.ant-form-item-label, label, .fieldlabel, [class*="label"]');
                     if(lbl){
@@ -2555,11 +2556,11 @@ def _artifactory_list_dir(url_path):
 
 
 def _pick_latest_zip(zips):
-    """从 zip 文件名列表中挑选编号最大的（形如 SPB-V0.26.11.6-05.zip → 05）"""
+    """从 zip 文件名列表中挑选编号最大的（形如 SPB-V0.26.11.6-05.zip → 05）；编号相同按名称排序兜底"""
     def seq(name):
         m = re.search(r"-(\d+)\.zip$", name, re.IGNORECASE)
         return int(m.group(1)) if m else -1
-    return sorted(zips, key=seq)[-1]
+    return sorted(zips, key=lambda n: (seq(n), n))[-1]
 
 
 def _jzjy_pkg_base(name):
@@ -2671,23 +2672,35 @@ def download_latest_jzjy_package(version_date, project_root):
     if not os.path.isdir(jzjy_dir):
         return False, f"jzjy 子目录不存在: {jzjy_dir}", None
 
-    # 1. 列远程目录
+    # 1. 列远程目录（精确日期目录 404 时，模糊匹配以日期开头的目录，如 20261223 → 20261223_hoth）
+    remote_dir = version_date
     try:
-        files, _folders = _artifactory_list_dir(version_date)
+        files, _folders = _artifactory_list_dir(remote_dir)
     except RuntimeError as e:
-        return False, str(e), None
+        if "HTTP 404" not in str(e):
+            return False, str(e), None
+        try:
+            _root_files, root_folders = _artifactory_list_dir("")
+            matched = sorted([d for d in root_folders if d.startswith(version_date)])
+            if not matched:
+                return False, str(e), None
+            remote_dir = matched[-1]
+            print(f"  [Artifactory] 精确目录 {version_date} 不存在，匹配到日期目录: {remote_dir}")
+            files, _folders = _artifactory_list_dir(remote_dir)
+        except RuntimeError as e2:
+            return False, f"{e}; 日期目录模糊查找失败: {e2}", None
 
     zips = [f for f in files if f.lower().endswith(".zip")]
     if not zips:
-        return False, f"Artifactory 目录 {version_date} 下未找到 zip 压缩包（现有文件: {files}）", None
+        return False, f"Artifactory 目录 {remote_dir} 下未找到 zip 压缩包（现有文件: {files}）", None
     best = _pick_latest_zip(zips)
-    print(f"  [Artifactory] 目录 {version_date} 下压缩包: {', '.join(zips)}")
+    print(f"  [Artifactory] 目录 {remote_dir} 下压缩包: {', '.join(zips)}")
     print(f"  [Artifactory] 选择编号最大的压缩包: {best}")
 
     # 2. 下载
     cfg = _load_artifactory_config()
     base = cfg["base_url"].rstrip("/")
-    dl_url = f"{base}/{cfg['repo']}/{version_date}/{best}"
+    dl_url = f"{base}/{cfg['repo']}/{remote_dir}/{best}"
     dest_zip = os.path.join(jzjy_dir, best)
     try:
         req = Request(dl_url, headers=_artifactory_headers(cfg))
@@ -2844,6 +2857,174 @@ def auto_extract_upt_content(mode, project_root, version_dir=None):
 # ============================================================
 _T0 = [0.0]  # 阶段耗时统计起点（模块级引用，供各函数读取）
 
+def _get_impl_owner_tags(ep):
+    """读取实施负责人字段当前标签文本列表"""
+    return ep.evaluate("""() => {
+        const items = document.querySelectorAll('.formfield');
+        for(const item of items){
+            const lbl = item.querySelector('.fieldlabel');
+            if(lbl && lbl.textContent.includes('实施负责人') && !lbl.textContent.includes('审核') && !lbl.textContent.includes('确认') && !lbl.textContent.includes('测试')){
+                const content = item.querySelector('.fieldcontent');
+                if(!content) return null;
+                const choices = content.querySelectorAll('.ant-select-selection__choice, .ant-select-selection-item');
+                return [...choices].map(c => (c.textContent || '').replace(/\u00d7/g, '').trim());
+            }
+        }
+        return null;
+    }""")
+
+
+def _clear_impl_owner_tags(ep):
+    """逐个删除实施负责人字段已有标签"""
+    removed = 0
+    for _ in range(8):
+        n = ep.evaluate("""() => {
+            const items = document.querySelectorAll('.formfield');
+            for(const item of items){
+                const lbl = item.querySelector('.fieldlabel');
+                if(lbl && lbl.textContent.includes('实施负责人') && !lbl.textContent.includes('审核') && !lbl.textContent.includes('确认') && !lbl.textContent.includes('测试')){
+                    const content = item.querySelector('.fieldcontent');
+                    if(!content) return 0;
+                    const rm = content.querySelector('.ant-select-selection__choice__remove, .ant-select-selection-item-remove, .ant-select-selection__choice .anticon-close, .anticon-close');
+                    if(rm){ rm.click(); return 1; }
+                    return 0;
+                }
+            }
+            return 0;
+        }""")
+        if not n:
+            break
+        removed += 1
+        time.sleep(0.45)
+    return removed
+
+
+def select_impl_owner(ep, owner_id):
+    """通过组织树弹窗选择实施负责人（点击字段 → 输入工号 → 回车 → 弹窗搜索 → 勾选 → 确认）"""
+    ep.keyboard.press("Escape"); time.sleep(0.4)
+    trig = ep.evaluate("""() => {
+        const items = document.querySelectorAll('.formfield');
+        for(const item of items){
+            const lbl = item.querySelector('.fieldlabel');
+            if(lbl && lbl.textContent.includes('实施负责人') && !lbl.textContent.includes('审核') && !lbl.textContent.includes('确认') && !lbl.textContent.includes('测试')){
+                const content = item.querySelector('.fieldcontent');
+                if(!content) return 'no_content';
+                const tryOrder = [
+                    content.querySelector('.ant-select-selection'),
+                    content.querySelector('.ant-select'),
+                    content.querySelector('input:not([type="hidden"])'),
+                    content
+                ];
+                for(const el of tryOrder){
+                    if(el && window.getComputedStyle(el).display !== 'none'){ el.click(); return 'clicked'; }
+                }
+                return 'nothing_clickable';
+            }
+        }
+        return 'not_found';
+    }""")
+    time.sleep(1.2)
+    typed = ep.evaluate("""(kw) => {
+        const inputs = document.querySelectorAll('.ant-select-search__field, .ant-select-selection-search-input');
+        for(const inp of inputs){
+            if(inp.offsetParent !== null && !inp.readOnly && !inp.disabled){
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                setter.call(inp, kw);
+                inp.dispatchEvent(new Event('input', {bubbles:true}));
+                inp.dispatchEvent(new Event('change', {bubbles:true}));
+                return true;
+            }
+        }
+        return false;
+    }""", owner_id)
+    if typed:
+        ep.keyboard.press("Enter")
+    time.sleep(2.5)
+    ep.evaluate("""(kw) => {
+        const modals = [...document.querySelectorAll('.ant-modal-wrap')].filter(m => window.getComputedStyle(m).display !== 'none');
+        if(!modals.length) return;
+        const modal = modals[modals.length - 1];
+        const input = modal.querySelector('.ant-modal-body input.ant-input');
+        if(!input) return;
+        input.focus();
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, kw);
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+        input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', keyCode:13, which:13, bubbles:true}));
+    }""", owner_id)
+    time.sleep(2.5)
+    click = ep.evaluate("""(kw) => {
+        const isVis = el => el && window.getComputedStyle(el).display !== 'none';
+        const modals = [...document.querySelectorAll('.ant-modal-wrap')].filter(isVis);
+        if(!modals.length) return {ok:false, reason:'no_modal'};
+        const modal = modals[modals.length - 1];
+        const titles = [...modal.querySelectorAll('.ant-tree-title')];
+        for(const t of titles){
+            const txt = (t.textContent || '').trim();
+            if(!txt.includes(kw)) continue;
+            let li = t.closest('li');
+            let cb = li ? li.querySelector('.ant-tree-checkbox') : null;
+            if(!cb){
+                let el = t.parentElement;
+                while(el && !el.classList.contains('ant-tree')){
+                    const c = el.querySelector('.ant-tree-checkbox');
+                    if(c){ cb = c; break; }
+                    el = el.parentElement;
+                }
+            }
+            if(!cb) return {ok:false, reason:'no_checkbox', text:txt};
+            if(!cb.className.includes('ant-tree-checkbox-checked')) cb.click();
+            return {ok:true, text:txt};
+        }
+        return {ok:false, reason:'title_not_found', count: titles.length};
+    }""", owner_id)
+    time.sleep(0.8)
+    if not click.get('ok'):
+        print(f"  [owner] 勾选失败: {click}")
+        return False
+    conf = ep.evaluate("""() => {
+        const isVis = el => el && window.getComputedStyle(el).display !== 'none';
+        const modals = [...document.querySelectorAll('.ant-modal-wrap')].filter(isVis);
+        if(!modals.length) return 'no_modal';
+        const modal = modals[modals.length - 1];
+        const btn = modal.querySelector('.ant-modal-footer .ant-btn-primary');
+        if(btn){ btn.click(); return 'confirmed'; }
+        return 'no_btn';
+    }""")
+    time.sleep(1.8)
+    print(f"  [owner] 选择 {owner_id}: 勾选={click.get('text')}, 确认={conf}")
+    return conf == 'confirmed'
+
+
+def ensure_impl_owners(ep, expected_ids):
+    """校验实施负责人字段：应为 expected_ids 对应人员且无多余；不符则清空后重新选择"""
+    def matches(tags):
+        if not tags:
+            return False
+        ok_all = all(any(i in t for i in expected_ids) for t in tags)
+        has_all = all(any(i in t for t in tags) for i in expected_ids)
+        return ok_all and has_all
+
+    tags = _get_impl_owner_tags(ep)
+    print(f"  [13.5-check] 实施负责人当前标签: {tags}")
+    if matches(tags):
+        print(f"  [13.5-check] ✅ 实施负责人正确: {tags}")
+        return True
+    print(f"  [13.5-check] ⚠ 与预期 {expected_ids} 不符，清空后重新选择...")
+    removed = _clear_impl_owner_tags(ep)
+    print(f"  [13.5-check] 已清除旧标签 {removed} 个")
+    for oid in expected_ids:
+        select_impl_owner(ep, oid)
+    tags = _get_impl_owner_tags(ep)
+    print(f"  [13.5-check] 纠正后标签: {tags}")
+    ok = matches(tags)
+    if ok:
+        print("  [13.5-check] ✅ 已纠正")
+    else:
+        print("  [13.5-check] ❌ 纠正后仍不符")
+    return ok
+
+
 def main():
     print("\n" + "=" * 55)
     print("IT运维申请单 - 子版本上线发布通用自动填报 (EOA117) v17.1")
@@ -2979,7 +3160,6 @@ def main():
             "owner_name": "张博闻",
             "extra_owners": [
                 {"id": "108728", "name": "张永军"},
-                {"id": "108451", "name": "朱海江"},
             ],
             "engineering_search": "集中交易",
             "version_url": "https://yunpan.gtht.com.cn/l/XXXX",
@@ -4170,11 +4350,13 @@ def main():
     print(f"  ⏱[阶段] 登录+基础资料(至变更内容) 累计 {time.perf_counter()-_T0[0]:.1f}s")
 
     # ==================== [9.5] 版本地址 ====================
-    # jzjy 模式优先使用 Artifactory 压缩包完整地址（版本地址 = 压缩包地址）
+    # jzjy 模式：填入 Artifactory 日期目录地址 + 说明「取该目录下编号最大的压缩包」，不写死具体包名
+    # （防止后续目录内又上传更大编号的包导致地址指向旧包）
     version_url = None
     if MODE == "jzjy" and artifactory_zip_url:
-        version_url = artifactory_zip_url
-        print(f"\n  [版本地址] jzjy 使用 Artifactory 压缩包地址: {version_url}")
+        dir_url = artifactory_zip_url.rsplit("/", 1)[0]
+        version_url = f"{dir_url}/ 取该目录下编号最大的压缩包"
+        print(f"\n  [版本地址] jzjy 使用 Artifactory 目录（取最大编号压缩包，不写死具体包）: {version_url}")
     default_url = active_cfg["version_url"]
     
     # 查找 版本地址.txt
@@ -4552,10 +4734,19 @@ def main():
             add_extra_impl_owner(ep, eo["id"], eo["name"])
             added_owner_ids.add(eo["id"])
 
-    # 适配器升级时额外新增朱海江（如果尚未通过 extra_owners 添加）
-    if has_adapter_upgrade and "108451" not in added_owner_ids:
+    # 适配器升级时额外新增朱海江（如果尚未通过 extra_owners 添加）；jzjy 固定仅张博闻，不追加
+    if has_adapter_upgrade and MODE != "jzjy" and "108451" not in added_owner_ids:
         add_extra_impl_owner(ep, "108451", "朱海江")
         added_owner_ids.add("108451")
+
+    # 实施负责人最终校验（确保仅包含预期人员，如 jzjy 仅张博闻 111483；不符自动清空重选）
+    expected_owner_ids = [owner_search]
+    for eo in active_cfg.get("extra_owners", []):
+        if eo["id"] not in expected_owner_ids:
+            expected_owner_ids.append(eo["id"])
+    if "108451" in added_owner_ids and "108451" not in expected_owner_ids:
+        expected_owner_ids.append("108451")
+    ensure_impl_owners(ep, expected_owner_ids)
 
     # ==================== [14] 变更需求类型 ====================
     print("\n" + "=" * 55)
@@ -4659,6 +4850,16 @@ def main():
             print(f"  [UptContent] 成功解析了 {len(parsed_blocks)} 个变更数据块")
         except Exception as e:
             print(f"  [UptContent] 读取/解析失败: {e}")
+
+    # 模式一致性校验：避免遗留的其它系统 upt_content.txt 串入当前模式（如 CSZX 内容串入 JZJY）
+    if parsed_blocks and MODE == "jzjy":
+        cmdb_vals = " ".join(
+            b.get("CMDB维护组名称", "") + " " + b.get("主系统/灾备", "")
+            for b in parsed_blocks
+        )
+        if "交易参数管理后台" in cmdb_vals or "参数中心" in cmdb_vals:
+            print(f"  ⚠ [UptContent] 检测到 upt_content.txt 为参数中心(CSZX)内容，与 jzjy 模式不匹配，已忽略并回退静态默认配置")
+            parsed_blocks = []
 
     # 检测是否包含适配器升级（用于决定是否新增朱海江作为实施负责人）
     has_adapter_upgrade = any(
@@ -4913,6 +5114,9 @@ def main():
         {"type": "select", "label": "异常场景", "value": "升级验证失败"},
     ]
     fill_section_add_popup(ep, "应急计划", emergency_actions, "应急计划")
+
+    # 保存前最终校验实施负责人（防止后续步骤误改）
+    ensure_impl_owners(ep, expected_owner_ids)
 
     # ==================== [20] 保存并截图 ====================
     time.sleep(1)

@@ -14,12 +14,23 @@ kjptai MCP 通用 prepare + 令牌提取工具（gtht-story-split / gtht-accept-
   python kjptai_prepare.py --tool review_requirement --args '{...}' --submit
       # --submit：prepare 成功后自动携带 confirmed=true 提交（--yes 语义，仅显式指定启用，默认仅 prepare）
 
+  # 2026-12-15 优化：--md 一键组参（免写临时脚本、免手工拼 3KB HTML 与交付时间）
+  python kjptai_prepare.py --tool review_requirement --md <需求MD> --submit
+  python kjptai_prepare.py --tool review_requirement --md <需求MD> --wishdate platform --submit
+  python kjptai_prepare.py --tool review_requirement --md <需求MD> --submit --sync-md
+      # --md：从 ba-to-dev MD 自动组参（需求号/title/纪要 HTML/isService/评审交付时间）
+      # --wishdate md|platform：检4 口径偏好（md=按纪要预计上线日期，默认）
+      # --sync-md：落库成功后把 status/plan_month/review_delivery_time 写回 front matter
+      # --args 可与 --md 并用，作为字段覆盖（如 {"subdivisionType":"缺陷"}）
+
 输出：
   1. 打印确认摘要（content[0].text，供向用户展示并等待明确确认）
-  2. 保存 /tmp/kjptai_confirm_params.json：
+  2. 保存 /tmp/kjptai_confirm_params.json（当次）+ /tmp/kjptai_confirm_params.<tool>.json（按工具快照）：
      {"tool": ..., "confirmationToken": ..., "expectedUpdateTime": ..., "sessionId": ...,
       "requestId": <服务端 submitArguments.requestId，缺失回退新 UUID>, "localRequestId": <本地备用 UUID>,
       "serverSubmitArgs": <服务端 submitArguments 原文（values/requestId 权威值）>, "args": <prepare 原参数>}
+     另追加一条审计记录到 /tmp/kjptai_confirm_history.jsonl（prepare/submit 各一条），
+     连跑（受理+评审）时两条链路的 requestId/令牌不再互相覆盖。
   提交时在对话内用 MCP 工具携带 confirmed=true + 上述字段完成落库；或直接 --submit 一步完成（同一会话内自动提交）。
 
 requestId 规则（2026-10-21 强化）：提交一律以**服务端 prepare 回显 mcpContinuation.submitArguments.requestId**
@@ -28,16 +39,34 @@ requestId 规则（2026-10-21 强化）：提交一律以**服务端 prepare 回
 import argparse
 import json
 import os
+import re
 import ssl
 import sys
 import time
 import urllib.request
 import uuid
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import review_caliber  # noqa: E402  （口径裁决 + front matter 回写共用实现）
 
 MCP_JSON = os.path.expanduser("~/.workbuddy/mcp.json")
 OUT = "/tmp/kjptai_confirm_params.json"
+OUT_BY_TOOL = "/tmp/kjptai_confirm_params.%s.json"   # 按工具快照（连跑不互相覆盖）
+HISTORY = "/tmp/kjptai_confirm_history.jsonl"        # 审计留痕（prepare/submit 各一条）
 SESSION_CACHE = "/tmp/kjptai_mcp_session.json"
 SESSION_TTL = 300  # 秒（5 分钟），期间复用 initialize 的 sessionId，省 2 次 HTTP 往返
+
+# --md 模式支持的工具与落库后 front matter 状态映射
+MD_TOOLS = ("accept_requirement", "review_requirement", "add_requirement_review_minutes")
+STATUS_AFTER = {"accept_requirement": "讨论中", "review_requirement": "待拆分"}
+RE_FM_REQ_ID = re.compile(r"^req_id:\s*(R\d{6,})\s*$", re.M)
+RE_H1 = re.compile(r"^#\s+(.+?)\s*$", re.M)
+RE_FUNC_CODE = re.compile(r"功能号\s*[:：]?\s*[（(]?\s*(\d{5,6})")
+# isService 判定关键词：交易/账户/资金/清算类业务 → 营运需求
+SERVICE_HINTS = ("低延时", "集中交易", "集中清算", "清算", "资金", "账户", "负债",
+                 "两融", "信用", "还款", "融资", "融券", "头寸", "对账")
 
 
 def load_server():
@@ -155,16 +184,278 @@ def extract_summary(resp):
         return json.dumps(resp, ensure_ascii=False)[:2000]
 
 
+def _append_history(rec):
+    """追加一条审计记录（jsonl，只追加不改写；prepare/submit 各一条）"""
+    rec = dict(rec)
+    rec.setdefault("ts", time.strftime("%Y-%m-%d %H:%M:%S"))
+    try:
+        with open(HISTORY, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def save_out(out, tool=None):
+    """落盘：当次参数文件 + 按工具快照（连跑时受理/评审两条链路互不覆盖）"""
+    with open(OUT, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=2)
+    if tool:
+        with open(OUT_BY_TOOL % tool, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+        return OUT_BY_TOOL % tool
+    return OUT
+
+
+def _fetch_wish(demand_id, url=None, headers=None):
+    """取平台 wishDate（2026-12-25 P2：默认 md 口径也拉取，用于同屏展示两口径差异）"""
+    try:
+        if url is None or headers is None:
+            url, headers = load_server()
+        call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "query_requirement_flow",
+                           "arguments": {"demandId": demand_id}}}
+        _sid, raw = post(url, headers, call, None)
+        resp = parse_sse(raw)
+        from parse_flow import _unwrap, extract_data
+        data = extract_data(_unwrap(json.dumps(resp, ensure_ascii=False))) or {}
+        demand = data.get("demand") or data.get("requirement") or {}
+        if isinstance(demand, list) and demand:
+            demand = demand[0] if isinstance(demand[0], dict) else {}
+        return demand.get("wishDate") if isinstance(demand, dict) else None
+    except Exception as e:
+        print("  [提示] 未取到平台 wishDate（%s），口径回退按纪要" % str(e)[:120],
+              file=sys.stderr)
+        return None
+
+
+def _guess_is_service(md_text):
+    """营运需求判定：命中交易/账户/资金/清算类业务关键词 → "1"，否则 "0"（SKILL 规则 8）"""
+    head = (md_text or "")[:2000]
+    return "1" if any(k in head for k in SERVICE_HINTS) else "0"
+
+
+def build_args_from_md(md_path, tool, demand_id=None, wishdate="md", extra=None):
+    """从 ba-to-dev 需求 MD 自动组参（2026-12-15 P1，替代临时脚本 + 手工拼 HTML）。
+
+    返回 (args, meta)；meta 含 md 路径、口径裁决结果（review_caliber.resolve 输出）。
+    """
+    text = Path(md_path).read_text(encoding="utf-8")
+    m = RE_FM_REQ_ID.search(text)
+    did = demand_id or (m.group(1) if m else None)
+    if not did:
+        sys.exit("ERROR: 无法从 MD 提取需求编号，请显式传 --demandId")
+
+    # 2026-12-25 P2：始终拉平台 wishDate，让口径裁决与 prepare 摘要同屏呈现
+    # 「纪要口径 / 平台口径 / 是否冲突」，避免用户先按默认 md 定案后才发现平台档期不同。
+    wish = _fetch_wish(did)
+    cal = review_caliber.resolve(text, wish, pref=wishdate)
+    meta = {"md": str(md_path), "caliber": cal, "wishDate": wish}
+
+    if tool == "accept_requirement":
+        args = {"demandId": did}
+    elif tool in ("review_requirement", "add_requirement_review_minutes"):
+        from md_to_review_html import extract_review_lines, build_html
+        lines = extract_review_lines(text)
+        if lines is None:
+            sys.exit("ERROR: MD 未找到「#### 评审纪要」小节，无法组纪要正文")
+        func_codes = list(dict.fromkeys(RE_FUNC_CODE.findall(text)))
+        html_out = build_html(lines, func_codes)
+        if "预计上线日期" not in html_out:
+            sys.exit("ERROR: 评审纪要小节缺「预计上线日期」行，禁止提交")
+        h1 = RE_H1.search(text)
+        name = re.sub(r"^\*+|\*+$", "", (h1.group(1).strip() if h1 else "需求评审"))
+        args = {
+            "demandId": did,
+            "title": "%s_%s" % (name, date.today().strftime("%Y%m%d")),
+            "reviewType": "评审通过",
+            "summaryType": "2",
+            "mettingSummary": html_out,
+        }
+        if tool == "review_requirement":
+            if not cal["chosen"]:
+                sys.exit("ERROR: 算不出 reviewDeliveryTime（纪要缺预计上线日期，"
+                         "且未取到平台 wishDate）")
+            args.update({
+                "subdivisionType": "普通业务功能",
+                "isService": _guess_is_service(text),
+                "reviewDeliveryTime": cal["chosen"],
+            })
+    else:
+        sys.exit("ERROR: --md 模式暂只支持 %s" % " / ".join(MD_TOOLS))
+
+    if extra:
+        args.update(extra)
+    return args, meta
+
+
+def print_caliber(meta):
+    """打印口径裁决（--md 组参时透明可见，避免默默采用某一口径）"""
+    cal = (meta or {}).get("caliber") or {}
+    if not cal:
+        return
+    print("== 口径裁决（--md 组参）==")
+    print("  纪要口径     :", cal.get("md") or "（无）")
+    wish = meta.get("wishDate")
+    print("  平台口径     :", cal.get("platform") or "（无%s）"
+          % ("，平台 wishDate=%s" % wish if wish else "，平台 wishDate 未取到"))
+    if wish and not cal.get("platform"):
+        print("  平台 wishDate :", wish)
+    print("  采用(--wishdate=%s): %s" % (cal.get("pref"), cal.get("chosen") or "（无）"))
+    if cal.get("conflict"):
+        print("  ⚠️ 两口径不一致（平台 wishDate=%s → %s / 纪要 %s → %s）；"
+              "本次按 --wishdate=%s 定案，切换请加 --wishdate platform|md"
+              % (wish or "（无）", cal.get("platform") or "（算不出）",
+                 cal.get("month") or "（无）", cal.get("md") or "（算不出）",
+                 cal.get("pref")))
+    if cal.get("acknowledged"):
+        print("  ℹ️ front matter 已有口径留痕（plan_month），本次沿用")
+
+
+def _sync_md_after_submit(md_path, tool, out):
+    """落库成功后回写 MD front matter（status / review_delivery_time / plan_month）"""
+    try:
+        cal = (out.get("caliber") or {})
+        changed, details = review_caliber.sync_front_matter(
+            md_path,
+            status=STATUS_AFTER.get(tool),
+            review_delivery_time=cal.get("chosen"),
+            plan_month=cal.get("chosen_month") or cal.get("month"))
+        print("\n== 本地 MD 同步（--sync-md）==")
+        if not changed:
+            print("  无需改动（front matter 已是目标值）")
+        else:
+            for k, v in details.items():
+                print("  %-22s %s → %s"
+                      % (k, v.get("old") or "（无）", v.get("new")))
+        out["mdSync"] = details
+        save_out(out, tool)
+    except Exception as e:
+        print("  [警告] 本地 MD 同步失败：%s" % str(e)[:200], file=sys.stderr)
+
+
+def _do_submit(url, headers, tool, args, token, update, sid, request_id, submit_args, out, label,
+               md_path=None, sync_md=False):
+    """携带 prepared 令牌提交并写回 /tmp 结果。
+
+    2026-12-15 优化 P2：抽出为独立函数，供 `--submit`（prepare+submit 一步）与
+    `--submit-cached`（复用首轮令牌，跳过重复 prepare）共用，保证两条路径提交参数完全一致。
+    """
+    # 提交参数必须以服务端 prepare 回显的规范化 values 为准（枚举中文值已被改写为 UUID 码，
+    # 直接回传原值会报 "Confirmed values changed"）；prepare 原 args 未含在 values 的字段兜底保留。
+    base_args = dict(args)
+    if submit_args and isinstance(submit_args.get("values"), dict):
+        base_args = {**base_args, **submit_args["values"]}
+        if submit_args.get("demandId"):
+            base_args["demandId"] = submit_args["demandId"]
+    submit_call = {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                   "params": {"name": tool, "arguments": {
+                       **base_args, "confirmed": True, "confirmationToken": token,
+                       "expectedUpdateTime": update, "requestId": request_id,
+                       "_meta": {"sessionId": sid}}}}
+    sid3, raw3 = post(url, headers, submit_call, sid)
+    sresp = parse_sse(raw3)
+    msg = extract_summary(sresp)
+    err = ""
+    if isinstance(sresp, dict) and sresp.get("error"):
+        err = json.dumps(sresp["error"], ensure_ascii=False)[:2000]
+    ok = not err
+    print("\n== 提交结果（%s）==" % label)
+    if ok:
+        print("  SUCCESS：")
+        print(msg[:1500])
+    else:
+        print("  ERROR:", err)
+        print("  摘要:", msg[:1500])
+    out["submitResult"] = "SUCCESS" if ok else "FAILED"
+    out["submitSummary"] = msg[:1500]
+    save_out(out, tool)
+    _append_history({"phase": "submit", "tool": tool, "requestId": request_id,
+                     "demandId": (out.get("args") or {}).get("demandId"),
+                     "result": out["submitResult"], "label": label,
+                     "md": md_path or out.get("md")})
+    if ok and sync_md and (md_path or out.get("md")):
+        _sync_md_after_submit(md_path or out.get("md"), tool, out)
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tool", required=True, help="MCP 工具名，如 create_story")
-    ap.add_argument("--args", required=True, help="prepare 参数 JSON 字符串（不带 confirmed）")
+    ap.add_argument("--tool", help="MCP 工具名，如 create_story（--submit-cached 时可省略，从缓存读取）")
+    ap.add_argument("--args", help="prepare 参数 JSON 字符串（不带 confirmed；--submit-cached 时可省略）")
     ap.add_argument("--submit", action="store_true",
                     help="prepare 成功后自动携带 confirmed=true 提交（--yes 语义，默认仅 prepare）")
+    ap.add_argument("--submit-cached", dest="submit_cached", action="store_true",
+                    help="复用首轮 prepare 落盘的令牌/requestId 直接提交，跳过重复 prepare（两段式确认后用，省 1 次往返）")
+    ap.add_argument("--md", metavar="MD_PATH", default=None,
+                    help="从 ba-to-dev 需求 MD 自动组参（需求号/title/纪要 HTML/isService/交付时间），"
+                         "免写临时脚本；与 --args 并用时 --args 作为字段覆盖")
+    ap.add_argument("--demandId", dest="demand_id", default=None,
+                    help="配合 --md：显式指定需求编号（缺省从 MD front matter req_id 提取）")
+    ap.add_argument("--wishdate", choices=("md", "platform"), default="md",
+                    help="配合 --md：检4 口径偏好 md=按纪要预计上线日期（默认）/ platform=按平台 wishDate")
+    ap.add_argument("--sync-md", dest="sync_md", action="store_true",
+                    help="配合 --md：落库成功后把 status/plan_month/review_delivery_time 写回 front matter")
     a = ap.parse_args()
 
-    args = json.loads(a.args)
     url, headers = load_server()
+
+    # --submit-cached：两段式确认后，直接复用 prepare 阶段落盘的全套参数提交，不再 prepare
+    # （2026-12-15 优化 P2：原流程确认后再跑 --submit 会重新 prepare，多 1 次 HTTP 往返且
+    #   requestId 变化；令牌/values/sessionId 在首轮已完整落盘，可直接复用）
+    # 2026-12-15 P2 追加：带 --tool 时读按工具快照（受理+评审连跑时，两段令牌互不覆盖）
+    if a.submit_cached:
+        cache_path = (OUT_BY_TOOL % a.tool) if a.tool else OUT
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            tool = cached["tool"]
+            token = cached["confirmationToken"]
+            update = cached.get("expectedUpdateTime")
+            sid = cached.get("sessionId")
+            request_id = cached["requestId"]
+            submit_args = cached.get("serverSubmitArgs")
+            cached_args = cached.get("args") or {}
+            if not token or not request_id:
+                raise ValueError("缓存缺 confirmationToken/requestId")
+        except Exception as e:
+            print("== --submit-cached 失败：无法复用缓存（%s: %s）=="
+                  % (cache_path, str(e)[:200]), file=sys.stderr)
+            print("   请回退 prepare-only → 用户确认 → --submit 流程（重新 prepare 一次）",
+                  file=sys.stderr)
+            sys.exit(2)
+        print("== 复用首轮 prepare 令牌直接提交（跳过重复 prepare）==")
+        print("  缓存文件   =", cache_path)
+        print("  tool       =", tool)
+        print("  requestId  =", request_id, "（复用首轮，服务端确认令牌未刷新）")
+        print("  sessionId  =", sid)
+        _do_submit(url, headers, tool, cached_args, token, update, sid,
+                   request_id, submit_args, cached, "--submit-cached",
+                   md_path=cached.get("md"), sync_md=a.sync_md)
+        return
+
+    if not a.tool:
+        ap.error("--tool 为必填（除非使用 --submit-cached）")
+    tool = a.tool
+    meta = {}
+    if a.md:
+        extra = json.loads(a.args) if a.args else None
+        args, meta = build_args_from_md(a.md, tool, a.demand_id, a.wishdate, extra)
+        print("== --md 自动组参（%s）==" % a.md)
+        print("  demandId           =", args.get("demandId"))
+        if "title" in args:
+            print("  title              =", args.get("title"))
+        if "isService" in args:
+            print("  subdivisionType    =", args.get("subdivisionType"))
+            print("  isService          =", args.get("isService"))
+            print("  reviewDeliveryTime =", args.get("reviewDeliveryTime"))
+        if "mettingSummary" in args:
+            print("  mettingSummary     = %d 字符（含预计上线日期行）"
+                  % len(args["mettingSummary"]))
+        print_caliber(meta)
+    elif not a.args:
+        ap.error("--tool 需配合 --args 或 --md（除非使用 --submit-cached）")
+    else:
+        args = json.loads(a.args)
 
     # tools/call prepare（不带 confirmed）
     call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
@@ -216,12 +507,20 @@ def main():
     out = {"tool": a.tool, "confirmationToken": token, "expectedUpdateTime": update,
            "sessionId": sid, "requestId": request_id, "localRequestId": local_request_id,
            "serverSubmitArgs": submit_args, "args": args}
-    with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=2)
+    if meta:
+        out["md"] = meta.get("md")
+        out["caliber"] = meta.get("caliber")
+    saved_path = save_out(out, a.tool)
+    _append_history({"phase": "prepare", "tool": a.tool, "requestId": request_id,
+                     "expectedUpdateTime": update,
+                     "demandId": args.get("demandId"), "title": args.get("title"),
+                     "md": out.get("md"),
+                     "reviewDeliveryTime": args.get("reviewDeliveryTime")})
 
     print("== 确认摘要 ==")
     print(summary)
-    print("\n== 提交参数（已保存到 %s）==" % OUT)
+    print("\n== 提交参数（已保存到 %s）==" % saved_path)
+    print("  按工具快照           =", OUT_BY_TOOL % a.tool)
     print("  confirmationToken    =", token)
     print("  expectedUpdateTime   =", update)
     print("  sessionId            =", sid)
@@ -232,38 +531,9 @@ def main():
 
     # --submit：prepare 后自动携带 confirmed=true 提交（--yes 语义，仅显式指定启用，默认仅 prepare）
     if a.submit:
-        # 提交参数构造（2026-11-01 修复）：必须以服务端 prepare 回显的规范化 values 为准
-        # （枚举值如 reviewType=评审通过 已被服务端规范化为 UUID 码 f54fbe2e...，直接回传原中文值
-        #   会报「Confirmed values changed; prepare again」）；prepare 原 args 中未含在 values 的
-        #   业务字段（title/mettingSummary/summaryType 等）保留兜底，绝不丢字段。
-        base_args = dict(args)
-        if submit_args and isinstance(submit_args.get("values"), dict):
-            base_args = {**base_args, **submit_args["values"]}
-            if submit_args.get("demandId"):
-                base_args["demandId"] = submit_args["demandId"]
-        submit_call = {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                       "params": {"name": a.tool, "arguments": {
-                           **base_args, "confirmed": True, "confirmationToken": token,
-                           "expectedUpdateTime": update, "requestId": request_id,
-                           "_meta": {"sessionId": sid}}}}
-        sid3, raw3 = post(url, headers, submit_call, sid)
-        sresp = parse_sse(raw3)
-        msg = extract_summary(sresp)
-        err = ""
-        if isinstance(sresp, dict) and sresp.get("error"):
-            err = json.dumps(sresp["error"], ensure_ascii=False)[:2000]
-        ok = not err
-        print("\n== 自动提交结果（--submit）==")
-        if ok:
-            print("  SUCCESS：")
-            print(msg[:1500])
-        else:
-            print("  ERROR:", err)
-            print("  摘要:", msg[:1500])
-        out["submitResult"] = "SUCCESS" if ok else "FAILED"
-        out["submitSummary"] = msg[:1500]
-        with open(OUT, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=2)
+        _do_submit(url, headers, tool, args, token, update, sid,
+                   request_id, submit_args, out, "--submit",
+                   md_path=out.get("md"), sync_md=a.sync_md)
 
 
 if __name__ == "__main__":

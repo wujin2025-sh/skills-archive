@@ -48,6 +48,8 @@
 > 1. **全仓 shell `grep -r` 是本轮唯一真瓶颈**（jzjy 48.7s、dys 24.1s，且不含 `--exclude-dir=.svn` 时命中首屏全是 `.svn/pristine` 副本）。改调**内置 grep 工具（ripgrep）** 同一查询 **<1s**，≈50× 提速且自动跳过隐藏目录 → 已写入 `graph_lookup.md` §3「首选内置 grep 工具」。
 > 2. **dbq 单次往返仅 0.48s**，不是瓶颈；本轮 10+ 次串行查字典纯粹是**可合并未合并**（`dictindex`/`dictvalue` 可分 2 条 `UNION ALL` 查完）→ 见 `db_lookup.md` §3 模式③ 的合并模板。
 > 3. **CBM 本轮直接跳过**（dys 未索引、jzjy 查功能号无意义）：`search_graph` 单次 30~120s，本轮用 ripgrep 一步到位反而更快——**功能号/字段名类检索不必先走 CBM**，属"主动首查"而非"跳过检索"。
+>
+> **⚠️ 2026-12-23 更正（旧结论已过期，勿再沿用）**：`dys` 已索引（`status=ready`，64,493 节点，注册名 `dys`）；CBM `search_graph` 用**英文符号精准查询**实测 **3.36s(dys ReturnFundItem) / 5.41s(jzjy perGqjlrzQryOrderqty)**，旧「30~120s」仅适用于中文词盲搜。且本机**没有 `rg` 二进制**（`fast_prefetch.py` 的 rg 分支此前静默跳过），故现改为 **CBM 图谱首查优先、内置 Grep 工具兜底**，并把 CBM 首查并入 `fast_prefetch.py` 第一波并发（§8 字典自动反查符号+项目名）。
 
 
 ### 已实测（2026-11-19，样本与口径明确，可直接引用）

@@ -9,7 +9,7 @@
 | 系统简称 | 系统标准名称 (`system_list.csv`) | 源码物理路径 | CBM CLI 项目名 (`list_projects`) | 本地图谱支持状态 |
 | :--- | :--- | :--- | :--- | :---: |
 | **`jzjy`** | 集中交易系统 | `/Volumes/Macintosh HD_Data/Project/jzjy/spbsrc/` | `Volumes-Macintosh-HD_Data-Project-jzjy-spbsrc` | 🟢 已接入 (~38万节点) |
-| **`dys`** | 低延时交易系统 / 低延时交易系统（创新域） | `/Volumes/Macintosh HD_Data/Project/dys/branches/master/tree/` | `Volumes-Macintosh-HD_Data-Project-dys-branches-master-tree` | 🟢 已接入 (~6.5万节点) |
+| **`dys`** | 低延时交易系统 / 低延时交易系统（创新域） | `/Volumes/Macintosh HD_Data/Project/dys/branches/master/tree/` | **`dys`**（2026-12-23 实测修正，旧名 `Volumes-Macintosh-HD_Data-Project-dys-branches-master-tree` 已失效） | 🟢 已接入 (~6.4万节点) |
 | **`jzqs`** | 集中清算系统 | `/Volumes/Macintosh HD_Data/Project/jzqs/src/src/` | `Volumes-Macintosh-HD_Data-Project-jzqs-src-src` | 🟢 已接入 (~42万节点) |
 | **`cszx`** | 交易参数管理后台系统 | `/Volumes/Macintosh HD_Data/Project/jygl/jygl_sys/` | `jygl_sys_cszx` | 🟢 已接入 (~27.6万节点) |
 | **`djgl`** | 客户登记管理系统 | - | - | ⚪ 暂无图谱（跳过） |
@@ -17,10 +17,12 @@
 | **`grc`** | 低延时全局风控系统 | `/Volumes/Macintosh HD_Data/Project/grc/branches/main/tree/` | `Volumes-Macintosh-HD_Data-Project-grc` | 🟢 已接入 (~1.85万节点) |
 | **`jzyy`** | 集中营运系统 | - | - | ⚪ 暂无图谱（跳过） |
 
-> **低延时「域归属」判定规则**：
-> - 需求含 **「个微」** 或指向 **「98 / 98 创新域」** 时，系统选择 **`低延时交易系统（创新域）`**（代码与 `dys` 图谱同源）；
-> - 需求泛称「低延时」且属两融业务时，默认 95 信创域；
-> - 严禁跨系统借用或混淆代码节点。
+> **⚠️ 项目名以 `codebase-memory-mcp cli list_projects` 实测为准（2026-12-23）**：当前 5 个已注册项目为 `Volumes-Macintosh-HD_Data-Project-jzjy-spbsrc`、`jygl_sys_cszx`、`dys`、`Volumes-Macintosh-HD_Data-Project-grc`、`Volumes-Macintosh-HD_Data-Project-jzqs-src-src`。报 `project not found or not indexed` 时**先跑 list_projects 核对真实项目名**，严禁直接判「图谱未注册」而退回全仓 grep。
+>
+> **低延时「域归属」提示规则（2026-12-23 用户固化）**：
+> - 需求**涉及「个微交易引擎 UTE」修改，或命中「个微」/「98」/「G1」/「创新域」任一关键词**时，在交付回复主动提示用户确认拆 **`低延时交易系统（创新域）`** 创新域 Story（代码与 `dys` 图谱同源）；**只提示不自动套用**，由用户拍板；
+> - 触发集合均未命中时默认 95 信创域；关键词可能为灰度/存量运行域描述，提示后以用户指示为先；
+> - BA 正文系统名一律写「低延时交易系统」统称、严禁带括号域；严禁跨系统借用或混淆代码节点。
 
 ---
 
@@ -34,24 +36,33 @@
 
 ---
 
-## 3. 图谱高效检索三级流水线
+## 3. 图谱高效检索三级流水线（代码知识图谱优先 · 毫秒级引擎）
 
-### 第一优先级：CBM CLI 结构化查询 (秒级)
-全路径调用：`/Users/wujin/.local/bin/codebase-memory-mcp cli <command>`
+### 第一优先级：`_shared/graph_fast.py` 毫秒级图谱直查（首选，~40~180ms，2026-12-26 升级）
+与 `biz-logic-query`、`reverse-engineering-business-logic`、`ba-knowledge-detail` 共用同一公共引擎，直接只读查询 `~/.cache/codebase-memory-mcp/*.db`（比 CBM CLI 快 **50×~100×**、比全仓 grep 快 **200×**，且内置 GBK/UTF-8 自动解码）：
 
-1. **文件/符号定位**：
-   ```bash
-   codebase-memory-mcp cli search_graph --project <CBM项目名> --query <关键词> --limit 20 --format tree 2>&1 | grep -v "level=info"
-   # 或按文件名模式匹配：
-   codebase-memory-mcp cli search_graph --project <CBM项目名> --file-pattern <文件名.cpp> --limit 20
-   ```
-2. **代码片段回读**：
-   ```bash
-   codebase-memory-mcp cli get_code_snippet --project <CBM项目名> --qualified-name <完整QN> --include-neighbors
-   ```
+```bash
+G=~/.workbuddy/skills/_shared/graph_fast.py
+python3 $G status                                                              # 五系统图谱鲜度与规模 (~320ms)
+python3 $G search "ReturnFundItem" --project dys                               # 符号定位 file:start-end + qn (~40ms)
+python3 $G trace "perCRReturnFund" --project jzjy --direction outbound --depth 2  # 1~2 跳调用链 (~180ms)
+python3 $G coverage dys biz_impl/business/direct_repay_appoint/src/direct_repay_appoint_fee_util.cpp  # 覆盖率 (~5ms)
+python3 $G snippet "lbmdll/lbm_periphery/credittran.cpp:3205-3320" --project jzjy  # 自动 GBK 解码直读源码
+python3 $G gbk-grep "卖券还款" --project jzjy                                   # 仅图谱 0 命中时兜底
+```
 
-### 第二优先级：sqlite3 直连批量查询 (降级)
-当 CBM CLI 不可用时：
+> **实测对比（2026-12-26）**：`dys` 查 `ReturnFundItem` 仅 **40ms**（原 CBM CLI 3.36s / 全仓 grep 24.1s）；`jzjy` 查 `perCRReturnFund` 2 跳调用链仅 **182ms**。`fast_prefetch.py` 第一波已默认接入本引擎。
+
+### 第二优先级：CBM 常驻 MCP / CLI 扩展（复杂 Cypher / 架构聚类）
+仅当需要复杂 Cypher（`query_graph`）、跨服务调用链或本地 `.db` 缺失时使用：
+```bash
+codebase-memory-mcp cli search_graph --project <CBM项目名> --query <关键词> --limit 20 --format tree 2>&1 | grep -v "level=info"
+codebase-memory-mcp cli get_code_snippet --project <CBM项目名> --qualified-name <完整QN> --include-neighbors
+```
+
+### 第三优先级：图谱 0 命中兜底（funcid_index + `graph_fast.py gbk-grep`）
+当图谱 0 命中（数字功能号、中文报错文案、XML/SQL 配置常量）或 `coverage` 报 `parse_partial` 时，按序回退 `interface_query.py` L1.5 与 `graph_fast.py gbk-grep`。
+旧版 sqlite3 兜底（若存在 `.code-review-graph/graph.db`）：
 ```bash
 sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/graph.db" \
   "SELECT file_path, name, kind FROM nodes WHERE file_path LIKE '%关键词%' LIMIT 30;"
@@ -237,6 +248,7 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
 | :--- | :--- | :--- | :--- | :--- |
 | 指定合约直接还款 | jzjy | `perLoanFundRepay` / `SettDoCommit_Repay_DEBT` / `SettDoCommit_Repay_FUNDSTK` | loantran.cpp / SettCrdMatchCommit.cpp | R2609160118 |
 | 指定合约直接还款 | dys | `ProcessDirectRepayAppoint` / `DirectRepayAppoint` / `ReturnFund` / `GetRepayItems` | direct_repay_appoint*.cpp | R2609160118 |
+| 本笔融资偿还数量算法（精度对齐） | dys | `ReturnFundItem` / `credit_fund_debt_stk_repay_switch_` / `stk_effect` / `RoundAmtDivideAmt(credit_repay,clear_amt)` / `repay_qty`（**全库唯一计算点**） | direct_repay_appoint_fee_util.cpp:185-220 | R2612150052 |
 | 指定合约直接还款 | jzqs | `RepayContractDebets` / `GetRepayOrderOfRzamt` / `GetRepayOrderOfRqqty` / `GetRepayOrderOfOther` / `RepayCreditDebets` | DealCredit.cpp | R2609160118 |
 | 还款顺序（融资金额） | jzqs | `GetRepayOrderOfRzamt` | DealCredit.cpp | R2609160118 |
 | 还款顺序（融券数量） | jzqs | `GetRepayOrderOfRqqty` | DealCredit.cpp | R2609160118 |
@@ -281,6 +293,9 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
 | 当日成交汇总（低延时） | dys | `7301764`(按个股) / `7301726`(按买卖方向) / `7390727`(信用版, `collect_type` 控摘要维度)；应答 `7401764` / `7490727` | gw_impl/agw/code/.../V2/*trade_security_collect* | R2612040089 |
 | 低延时成交汇总结果组包 | dys | `PktExternalQueryResultTradeSecurityCollectV2Processor`；字段 `sell_total_qty_traded`/`buy_total_qty_traded`/`sell_total_value_traded`；聚合源 `p->trade_collect_array`（**仅搬运，不含计算**） | gw_impl/agw/code/internal_message_processor/V2/pkt_external_query_result_trade_security_collect_processor_v2.cpp:92-95 | R2612040089 |
 | 低延时查询下发通道 | dys | `GetChannelUnsafe("QueryGwQe")` | gw_impl/agw/code/external_message_processor/V2/agw_msg_ext_query_trade_security_collect_processor_v2.cpp:34 | R2612040089 |
+| **行权融资可委托数量/额度封顶** | jzjy | `412020` `perGqjlrzQryOrderqty` / `412021` 试算；`dbMaxRzamt0 = dbLimitamtTot - dbLimitamtUsed`；表 `gqjlrz_tarstk.limitamt`、`gqjlrz_contract.sum(initamt)`、`gqjlrz_custright.limitamt`、`gqjl_warrantcode`；`gqjlrz_limitctrl` 已注释停用 | lbmdll/lbm_periphery/LBMExport.cpp:18574/:18602；gqjl.cpp:2281/:2495/:3004 | R2612070136 |
+| **两融展期与资金账户上场标志** | jzjy/dys | `420434` 展期申请入口（`Fundinfo.cStatus`/`cCreditflag`/`cifacctctrl.amlrisklevel=1`）；`420433`/`420435` 查询；低延时 `124760`/`124761`；资金账户上场结构 `FundAccountInfo`（25 列，含 `is_double_partition`/`is_order_forbit`，**无禁止展期标志**）；合约级 `CreditDebtsDetailStrcut::ext_kind2`（限制展期标识 0/1，第 66 列，不区分融资/融券） | lbmdll/lbm_periphery/credittran.cpp:14540；file_convert/te_struct.h:95/:396；te_struct.cpp:119/:265/:278/:2757 | R2610260013 |
+| **约定购回参数迁移与审核** | jzjy/cszx | `sysSetEngageAlert`（盯市预警参数设置）、`sysSetEngageLimit`（总规模设置）、`sysGetEngageAlert`；表 `en_alertparam`（`alertkind`/`triamt`/`stepamt`）、`en_control`（`enbal`/`enavl`）、`paramqueryconfig`（`paramid=170993`）；内部号 `111205`/`111206`/`111207`（fwzl 未收录） | lbmdll/lbm_sys/sysEngage.cpp:1009~1501/:1561~1806(jzjy)、:1063~1582/:1642~1783(cszx)；LBMExport.cpp:1367/:390(jzjy)、:1641/:472(cszx)；lbm_trdmngcounter/SysSet.cpp:17810 | R2612240467 |
 
 > **首查陷阱（R2612040089 实测）**：`grep 7301764` 在 dys 源码 **0 命中**（功能号→查询映射在配置/服务治理侧，不在代码），**不能据此判「无改造点」**；同理业务中文「成交汇总」只能命中 AGW + dxs + adapter.xml，命中不到聚合实现。查低延时成交汇总聚合必须走「功能号 → fwzl 接口 → 上游通道 → 内部查询引擎」链路，或直接查 df/fwzl 配置。
 
@@ -296,4 +311,4 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
 > - **触发点（任一即回填）**：① 本次溯源新定位到的代码符号／字段／表名（区别于 §8 已有行）；② fallback 链中由 grep / sqlite / funcid 找到的首查未命中的符号；③ 用户澄清给出的英文符号（并入 `KEYWORD_MAP`）。
 > - **回填内容**：`业务概念 | 系统域 | 代码符号/字段 | 源码文件/表名 | 沉淀来源(R号)`，来源必填 R 号以追溯。
 > - **落盘时机**：本需求文档落盘**同时**追加本表（同一轮完成，不滞后到"以后有空再说"）。
-> - **收益**：CBM 首查命中率是本技能最大提速杠杆（单次 search_graph 30~120s），每回填一行即消一次后续 fallback（每次 30~120s）。
+> - **收益**：CBM 首查命中率是本技能最大提速杠杆（英文符号精准查询 3~5.4s / 次；旧估 30~120s 仅适用于中文词盲搜），每回填一行即消一次后续 fallback。

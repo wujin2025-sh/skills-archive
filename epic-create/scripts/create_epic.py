@@ -4,7 +4,8 @@ r"""
 create_epic.py — 史诗创建自动化脚本
 ============================================
 根据需求号/需求URL自动创建史诗，参考 PG202204-0269 史诗参数，
-史诗名称根据需求标题自动精炼提炼，计划周期为当日到2个月后。
+史诗名称根据需求标题自动精炼，硬上限 10 个汉字（超长按域+关键词压缩，禁止断词残句），
+计划周期为当日到2个月后。名称不满意用 --name 覆盖。
 """
 
 import sys
@@ -101,25 +102,122 @@ def parse_demand_ids(inputs):
                 demand_ids.append(m)
     return demand_ids
 
+MAX_NAME_LEN = 10  # 史诗名称硬上限（汉字数，2026-12-16 用户固化）
+
+# 域前缀（长→短，命中即用；用于「域 + 动作」压缩）
+DOMAIN_PREFIXES = [
+    "低延时两融", "低延时交易", "集中交易", "集中清算", "信用两融",
+    "股票质押", "交易参数", "参数中心", "融资融券", "两融", "信用", "清算",
+]
+# 域前缀短别名（超长时降级用）
+DOMAIN_ALIAS = {
+    "低延时两融": "两融", "低延时交易": "低延时", "集中交易": "集交",
+    "集中清算": "清算", "信用两融": "两融", "股票质押": "股质",
+    "交易参数": "参数", "参数中心": "参数", "融资融券": "两融",
+}
+# 业务动作核心（从尾部匹配，长→短）
+ACTION_TAILS = [
+    "主动卖券还款", "卖券还款", "直接还款", "指定仓单还款", "融资偿还",
+    "负债减免", "额度调整", "零股校验", "偿还交收", "融券偿还", "还款",
+    "盯市", "对账", "迁移", "改造", "优化",
+]
+# 冗余修饰词（压缩前剔除）
+NOISE_WORDS = [
+    "主动", "补充", "完善", "优化", "改造", "功能", "逻辑", "处理",
+    "需求", "支持", "新增", "调整", "的", "相关", "方案",
+]
+
+
+# 业务关键词池（长→短；用于「域 + 关键词」组合，避免硬截断断词）
+BIZ_KEYWORDS = [
+    "本笔融资偿还数量", "融资偿还数量", "融资数量精度", "精度对齐",
+    "股票质押司法冻结查询", "司法冻结查询", "司法冻结",
+    "主动卖券还款", "卖券还款", "指定仓单还款", "直接还款", "融资偿还",
+    "负债减免", "额度豁免", "额度调整", "额度控制", "零股校验",
+    "偿还交收", "融券偿还", "货基债基", "正回购", "还款",
+    "盯市", "对账", "迁移", "报送", "查询", "校验", "冻结", "解冻",
+]
+# 标题前缀填充词（压缩前剥离）
+LEAD_FILLERS = ["关于", "涉及", "针对", "对于", "新增", "修改", "优化"]
+
+
+def _compress_epic_name(sub, max_len=MAX_NAME_LEN):
+    """把超长候选压到 max_len 汉字内：剥前缀 → 去冗余 → 域+关键词 → 关键词 → 硬截断。"""
+    s = sub
+    for f in LEAD_FILLERS:
+        if s.startswith(f) and len(s) > len(f) + 3:
+            s = s[len(f):]
+    if len(s) <= max_len:
+        return s
+
+    # 1) 去冗余修饰词
+    for w in NOISE_WORDS:
+        s = s.replace(w, "")
+    if 3 <= len(s) <= max_len:
+        return s
+
+    # 2) 定位域前缀（有短别名）
+    domain = ""
+    for p_ in DOMAIN_PREFIXES:
+        if p_ in s:
+            domain = p_
+            break
+    alias = DOMAIN_ALIAS.get(domain, domain) if domain else ""
+
+    # 3) 取最长业务关键词
+    kw = ""
+    for k in BIZ_KEYWORDS:
+        if k in s and len(k) > len(kw):
+            kw = k
+
+    # 4) 组装候选：域+关键词 → 别名域+关键词 → 关键词 → 尾部动作
+    cands = []
+    if kw:
+        if domain:
+            cands.append(domain + kw)
+        if alias:
+            cands.append(alias + kw)
+        cands.append(kw)
+    for a in ACTION_TAILS:
+        if s.endswith(a):
+            if domain:
+                cands.append(domain + a)
+            if alias:
+                cands.append(alias + a)
+            cands.append(a)
+            break
+
+    for c in cands:
+        if 4 <= len(c) <= max_len:
+            return c
+
+    # 5) 关键词过长时：别名域 + 关键词截短（只在 4 字以上保留）
+    if kw and len(kw) > max_len:
+        for c in (kw[:max_len], (alias + kw)[:max_len] if alias else ""):
+            if 4 <= len(c) <= max_len:
+                return c.strip("，。、；：-—_ ")
+
+    # 6) 硬截断兜底
+    return s[:max_len].strip("，。、；：-—_ ")
+
+
 def refine_epic_name(titles):
-    """从需求标题列表中自动提炼史诗名称"""
+    """从需求标题列表中自动提炼史诗名称（≤ MAX_NAME_LEN 汉字）"""
     cleaned = []
     for t in titles:
-        c = re.sub(r"【业务需求】", "", t)
-        c = re.sub(r"【两融清算】", "", c)
+        c = re.sub(r"【[^】]*】", "", t)   # 清除任意【】前缀/中缀块
         c = re.sub(r"^集中营运", "", c)
-        c = re.sub(r"[【】]", "", c)
         c = re.sub(r"需求$", "", c)
         c = c.strip()
         if c:
             cleaned.append(c)
-    
+
     if not cleaned:
         return "新创史诗"
-    
+
     if len(cleaned) == 1:
-        return cleaned[0]
-    
+        return _compress_epic_name(cleaned[0])
+
     s1 = cleaned[0]
     best = ""
     for i in range(len(s1)):
@@ -127,10 +225,11 @@ def refine_epic_name(titles):
             sub = s1[i:j]
             if all(sub in title for title in cleaned) and len(sub) > len(best):
                 best = sub
-    
+
     if best and len(best) >= 3:
-        return best
-    return cleaned[0]
+        return _compress_epic_name(best)
+    return _compress_epic_name(cleaned[0])
+
 
 async def ensure_login(context, page):
     if os.path.exists(SESSION_FILE):

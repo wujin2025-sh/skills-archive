@@ -48,6 +48,11 @@ SYSTEM_ID_MAP = {
     "交易参数管理后台系统": "1585110383611MMQ3P",
     "参数中心后台": "1585110383611MMQ3P",
     "参数管理中心后台": "1585110383611MMQ3P",
+    # 2026-12-15 R2612150008 实证：前台系统有独立 systemId（历史 NDW 记录命中），
+    # 原先缺映射 → 传 --system 时静默落到默认低延时系统，造成所属系统错登
+    "交易参数管理前台系统": "1585096414312NEUXG",
+    "参数中心前台": "1585096414312NEUXG",
+    "参数管理中心前台": "1585096414312NEUXG",
     "证金监管数据报送子系统": "162398553837200127",
     "三方存管系统": "1539073238612ZNY4D",
 }
@@ -544,6 +549,19 @@ def determine_system_id(info: dict, stories: list = None, specified_system: str 
         for k, v in SYSTEM_ID_MAP.items():
             if specified_system in k or k in specified_system:
                 return v, k
+        # 2026-12-15 R2612150008 加固：显式 --system 未命中映射表时，先用需求已有 Story
+        # 的系统名做模糊匹配（平台真实系统清单的权威来源），避免静默落到默认低延时系统
+        for s in (stories or []):
+            s_name = str(s.get("systemName") or "").strip()
+            s_id = str(s.get("systemId") or "").strip()
+            if s_name and s_id and (specified_system in s_name or s_name in specified_system):
+                print(f"[determine_system_id] ⚠️ 「{specified_system}」不在 SYSTEM_ID_MAP，"
+                      f"已按需求 Story 系统名匹配为「{s_name}」({s_id})",
+                      file=sys.stderr, flush=True)
+                return s_id, s_name
+        print(f"[determine_system_id] ⚠️ 「{specified_system}」未命中 SYSTEM_ID_MAP 与需求 Story 系统清单，"
+              f"将回落默认系统 164325248684900500（低延时交易系统）——请核对 --system 是否写错，"
+              f"或先补充 SYSTEM_ID_MAP 映射", file=sys.stderr, flush=True)
         return SYSTEM_ID_MAP.get(specified_system, "164325248684900500"), specified_system
 
     # 优先从已有 Story 提取系统

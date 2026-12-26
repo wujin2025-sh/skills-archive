@@ -203,33 +203,50 @@ This vault has two orthogonal dimensions: **folders = system/module** (the PARA 
 Encode the business taxonomy as native Obsidian hierarchical tags **inside the existing `tags` array**, using `一级大类/二级业务`:
 
 ```yaml
-tags: [业务知识, 融资交易/直接还款, 融券交易/直接还券]
+tags: [业务知识, 融资融券/融资偿还, 融资融券/融券偿还]
 ```
 
-A note may carry more than one taxonomy tag. Free-form tags (e.g. `直接还款`, `QFII`) stay as they are — the taxonomy tag is additive, not a replacement.
+A note may carry more than one taxonomy tag. Free-form tags (e.g. `直接还款`, `QFII`) stay as they are — the taxonomy tag is additive, not a replacement. **Always use 一级 + 二级 as a pair** — the same 二级 (`保证金`, `违约处置`) appears under two different 一级, so a bare 二级 name is ambiguous.
 
-### Vault taxonomy (8 一级 × 16 二级)
+### Vault taxonomy (5 一级 × 24 组合)
 
-| 一级大类 | 二级业务 |
-|---|---|
-| 融资交易 | 融资交易 / 直接还款 / 强制平仓 |
-| 转融通 | 转融资 / 转融券 |
-| 股权激励 | 自主行权 / 融资行权 |
-| 融券交易 | 融券交易 / 直接还券 / 强制平仓 |
-| 券源划转 | 券源划转 |
-| 股票质押 | 股票质押 / 质押物处置 |
-| 约定购回 | 约定购回 / 质押物处置 |
-| 担保品划转 | 担保品划转 |
+> Authoritative table, superseding all earlier taxonomies (including the former 8 一级 × 16 二级 table, the 5 × 18 revision and the 5 × 25 revision of 2026-12-18 morning). Do not use legacy values — the self-nested `股票质押/股票质押` and `约定购回/约定购回` values are retired, and 融资融券's 10-value action list was restructured to 9 lifecycle values on 2026-12-18.
+
+| 一级大类 | 二级业务 | 条数 |
+|---|---|:-:|
+| 融资融券 | 融资交易 / 融资偿还 / 融券交易 / 融券偿还 / 担保品与保证金 / 券源管理 / 履约管理 / 额度与集中度 / 违约处置 | 9 |
+| 转融通 | 转融资 / 转融券 / 保证金 | 3 |
+| 股票质押 | 初始交易 / 购回交易 / 履约管理 / 额度与集中度 / 违约处置 / 数据报送 | 6 |
+| 约定购回 | 初始交易 / 购回交易 / 履约管理 / 额度与集中度 / 违约处置 | 5 |
+| 股权激励 | 自主行权 / 行权融资 | 2 |
+
+The 25 valid `一级/二级` combinations:
+
+```text
+融资融券/融资交易  融资融券/融资偿还  融资融券/融券交易  融资融券/融券偿还
+融资融券/担保品与保证金  融资融券/券源管理  融资融券/履约管理
+融资融券/额度与集中度    融资融券/违约处置
+转融通/转融资      转融通/转融券      转融通/保证金
+股票质押/初始交易  股票质押/购回交易  股票质押/履约管理  股票质押/额度与集中度
+股票质押/违约处置  股票质押/数据报送
+约定购回/初始交易  约定购回/购回交易  约定购回/履约管理  约定购回/额度与集中度
+约定购回/违约处置
+股权激励/自主行权  股权激励/行权融资
+```
+
+> **Boundary rules that decide ambiguous cases** (mirror of `ba-knowledge-detail` tagging rules 8–11): no settlement → `履约管理` (so 展期 and 延期购回 go here, never 购回交易); passive closure / penalty / overdue → `违约处置` only; anything changing available margin or eligible collateral → `担保品与保证金`; supply side (`券源管理`) is separate from the client-side `融券交易`.
 
 ### Tagging rules
 
-1. **Use only the values above.** Never invent a 一级/二级 value. If a note fits none, add no taxonomy tag and log the gap — do not force-fit.
-2. Multi-tag when a note spans products (e.g. a repayment rule covering both financing and securities lending gets `融资交易/直接还款` + `融券交易/直接还券`).
-3. Cross-business knowledge (风控 / 清算 / 接口架构) that fits no trading product: no taxonomy tag; it stays discoverable via folder + existing tags.
+1. **Use only the 25 combinations above.** Never invent a 一级/二级 value. If a note fits none, add no taxonomy tag and log the gap — do not force-fit or downgrade to a near match.
+2. Multi-tag when a note spans products (e.g. a repayment rule covering both financing and securities lending gets `融资融券/融资偿还` + `融资融券/融券偿还`; a product homepage covering the whole contract lifecycle tags each covered stage, e.g. `股票质押/初始交易` + `股票质押/购回交易` + `股票质押/履约管理` + `股票质押/额度与集中度` + `股票质押/违约处置`).
+3. Cross-business knowledge (风控 / 清算 / 接口架构 / 报送 / 查询) that fits no trading product: no taxonomy tag; it stays discoverable via folder + existing tags. A note whose subject is reporting, reconciliation, querying or migration must not borrow a product tag even when it mentions that product.
+   - **Product-specific vs cross-product (added 2026-12-18)**: the test is "would this rule still hold if you swap the product?". If not, it is product-specific → tag `数据报送` under that product (e.g. the 沪/深 fallback-value difference in the Shenzhen margining report only holds for 股票质押). If it still holds, it is cross-product → no taxonomy tag, file under `接口与报送/` (e.g. `中证报送信创化与柜台接口扩位规范`).
+   - **No tense or subject-matter 二级 (settled 2026-12-18)**: a 二级 slot holds a business action or a step in the contract lifecycle — not a phase of time ("migration / evolution") and not an account or settlement subject ("special account and fund ownership"). Phase-based content retires when the project ships, so it must not consume a taxonomy slot; it lives in its own project domain, and only its evergreen rules are promoted into `200_Knowledge/`. Subject-matter content goes to `接口与报送/` with free tags only. A 26th combination `股票质押/迁移演进` existed for a few hours on 2026-12-18 and was withdrawn the same day for exactly this reason.
 4. Tag at **ingest** (source summary) and re-check at **promotion** (formal wiki page). Lint flags formal pages with invalid or missing taxonomy tags.
 5. Never use taxonomy tags to rename or replace the domain folders.
 
-> Operator data: the table above is this vault's taxonomy. When adapting the skill to another vault, replace the table only — keep the schema and rules.
+> Operator data: the table above is this vault's authoritative taxonomy; keep it in sync with the generator's whitelist (`scripts/build_overview.py`) and the knowledge-sedimentation skill (`ba-knowledge-detail`). When adapting the skill to another vault, replace the table only — keep the schema and rules.
 
 ## Visual Overviews (一图速览)
 
