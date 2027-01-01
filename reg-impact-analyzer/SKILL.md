@@ -37,7 +37,7 @@ disable: false
 4. **外围协同面**：客户揭示/协议变更、合规报送、非现场监控、大数据/报表、压测与全网测试窗口。
 
 ### Step 5：输出标准评估文档并衔接下游
-- 默认归档至：`/Volumes/Macintosh HD_Data/obsidian/100_Projects/需求分析/YYYYMMDD-监管评估-[新规简称].md`。
+- 默认归档至：`/Volumes/Macintosh HD_Data/obsidian/100_Projects/监管评估/YYYYMMDD-监管评估-[新规简称].md`。
 - 必备章节结构：
   1. **一、新规核心要点与关键时间节点**（含施行日、全网测试日、内部封板倒排建议）
   2. **二、条款差异对照表（现行 vs 新规 vs 改造判定）**
