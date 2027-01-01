@@ -75,3 +75,13 @@ tags: [复盘, 个人改进]
 - [ ] [具体动作 + 触发场景（如：每当接到跨系统需求时，先做……）]
 - [ ] ...
 ```
+
+---
+
+## 五、周期复盘附带：月度技能遥测体检（仅周期复盘顺带执行）
+
+做月度/阶段复盘时，顺手运行：
+```bash
+python3 /Users/wujin/.workbuddy/skills/_shared/log_metric.py report --days 30
+```
+并结合 `~/.gemini/config/.learnings/`，在复盘末尾附 1~3 条**「🧬 技能库进化与瘦身建议」**（最慢/高摩擦 Top 技能优化点、跨技能共性上浮 `_shared/SHARED.md`、60 天零调用技能淘汰候选），等用户拍板后再改。
