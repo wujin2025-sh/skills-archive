@@ -1,6 +1,6 @@
 ---
 name: meet-minutes
-description: 将会议语音转写记录与《人员部门对应关系表》整合为专业、精炼、结构化、排版严谨的券商IT项目会议纪要，输出可直接复制到邮件客户端的纯文本格式。自动提取需求编号(demand_id)，并在生成纪要MD的属性中填充；若存在需求编号，自动将纪要核心决策按meet-to-req规则融入到 /Volumes/Macintosh HD_Data/obsidian/100_Projects/需求分析 对应的需求MD文档中。当用户提供会议转写内容并要求生成会议纪要/邮件时使用本技能。
+description: 将会议语音转写记录与《人员部门对应关系表》整合为专业、精炼、结构化、排版严谨的券商IT项目会议纪要，输出可直接复制到邮件客户端的纯文本格式。自动提取需求编号(demand_id)，并在生成纪要MD的属性中填充；若存在需求编号或用户要求将已有纪要融入需求文档（原 meet-to-req），自动按 `references/meet-to-req.md` 规范将核心决策融入到 `/Volumes/Macintosh HD_Data/obsidian/100_Projects/需求分析` 对应的需求MD文档「评审纪要」小节中。触发词：会议纪要、会议转纪要、会议纪要融合、会议到需求、meet-minutes、meet-to-req、/meet-to-req。
 disable: false
 ---
 

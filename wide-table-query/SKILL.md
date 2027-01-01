@@ -1,7 +1,6 @@
 ---
 name: 大宽表查询
-description: 打开金融科技平台「交易结算核心系统需求集合」大宽表在线表格，将用户在对话框中输入的搜索内容填入搜索框，提取并输出搜索结果。支持需求编号、需求名称、系统名等关键字搜索。Session
-  复用避免重复登录。（user）
+description: 打开金融科技平台「交易结算核心系统需求集合」大宽表在线表格，支持按需求编号/名称/系统名关键字检索，以及按计划生产排期日期极速筛选吴进受理的需求列表（共享本地热缓存 `.sheet_rows_cache.pkl`，命中热缓存 0.17s 响应）。触发词：大宽表、宽表查询、搜索需求、查需求集合、吴进排期、筛选吴进需求、吴进需求排期、wujin-demand-filter。（user）
 agent_created: true
 allowed-tools:
 - Bash
@@ -14,7 +13,13 @@ disable: false
 
 ## Overview
 
-打开金融科技平台「交易结算核心系统需求集合」在线表格页面，将用户在对话框中输入的搜索关键字填入页面搜索框，触发 AG Grid Quick Filter，然后通过导出 Excel 获取过滤后的数据，提取关键字段并格式化输出。
+打开金融科技平台「交易结算核心系统需求集合」在线表格页面，支持两种模式：
+1. **关键字全表查询**：将搜索关键字填入 AG Grid Quick Filter 并导出提取；
+2. **吴进排期极速筛选（原 `wujin-demand-filter`）**：共享 `~/.local/share/gtht/.sheet_rows_cache.pkl` 热缓存（0.17s 响应），按 `planProdLineDate` 筛选需求受理人含吴进的列表：
+   ```bash
+   python3 "/Volumes/Macintosh HD_Data/WorkBuddy/需求分析/gtht-skills/gtht-demand-fetch/scripts/schedule_fast.py" --prewarm
+   .venv/bin/python filter_wujin_demands.py <YYYY-MM-DD|YYYYMMDD> -t [--output result.md] [--html]
+   ```
 
 ## When to Use
 

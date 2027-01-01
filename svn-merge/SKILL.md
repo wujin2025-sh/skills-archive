@@ -1,15 +1,19 @@
 ---
 name: svn-merge
-description: 'SVN Task编号粒度代码合并工具。从指定的源分支（UAT）搜索与给定Task编号（例如 JZJYPT-T202504823） 相关的提交修订版本（Revision），并一次性合并到本地工作目录中。若合并无冲突，则自动提交并附加标准日志；
-  若有冲突，则自动回滚（revert）并重新更新本地，确保工作副本干净。运行结束后会生成冲突报告与执行汇总。 触发词：svn-merge、dyssvn-merge、svn代码合并、代码合并、svn
-  merge、svn 合并、dyssvn_merge_V3.py。
+description: 'SVN Task编号粒度代码合并工具（支持集中交易 jzjy 与参数中心 cszx 双系统）。从指定的源分支（UAT）搜索与给定Task编号（例如 JZJYPT-T202504823） 相关的提交修订版本（Revision），并一次性合并到本地工作目录中。若合并无冲突，则自动提交并附加标准日志；
+  若有冲突，则自动回滚（revert）并重新更新本地，确保工作副本干净。运行结束后会生成冲突报告与执行汇总。 触发词：svn-merge、dyssvn-merge、cszx-svn-merge、cszx-svn合并、cszx svn代码合并、svn代码合并、代码合并、svn
+  merge、svn 合并、dyssvn_merge_V3.py、cszx_svn_merge.py。
 
   '
 disable: false
 ---
 
 
-# svn-merge (SVN代码合并技能)
+# svn-merge (SVN代码合并技能 — 集中交易 & 参数中心统一版)
+
+> **系统脚本路由**：
+> - **集中交易（默认 jzjy）**：执行 `scripts/svn_merge.py`
+> - **参数中心（cszx）**：执行 `scripts/cszx_svn_merge.py`（原 `cszx-svn-merge` 已合并至此）
 
 此技能能够自动化执行按Task编号维度的分支代码合并、冲突自动回撤、以及无冲突自动提交。本工具**不依赖特定操作系统，全面支持 Windows 与 macOS**，并且会自动根据当前操作系统适配其默认的本地工作目录和 SVN 可执行文件路径。
 
