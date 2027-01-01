@@ -73,19 +73,24 @@ disable: false
 
 ---
 
-## 五、索引健康体检与瘦身运维
+## 五、亚 10ms 五库快查脚本与新鲜度体检（scripts/）
+
+绕开 `cli` 2~10s 冷启动与 23s 慢 Cypher，直接只读连 SQLite（`?mode=ro`）：
 
 ```bash
-# 1. 查看版本与已索引项目体积（排查 nodes 少但 size_bytes 异常大的 SQLite 碎片）
+SKILL=/Users/wujin/.workbuddy/skills/codebase-memory-mcp
+
+# 1. 亚 10ms 五库并行检索符号/文件（支持 all|jzjy|jzqs|dys|cszx|grc）
+python3 $SKILL/scripts/fast_graph_query.py search MarginAvailableChecker --repo all
+python3 $SKILL/scripts/fast_graph_query.py callers GetMarginRate --repo dys --depth 2
+python3 $SKILL/scripts/fast_graph_query.py callees CheckRisk --repo dys --depth 2
+python3 $SKILL/scripts/fast_graph_query.py file margin_trading_security_trader --repo dys
+
+# 2. 五库图谱新鲜度与异常大表一键体检（检出 STALE 过期库与 lsp_surface 等异常大表）
+python3 $SKILL/scripts/check_freshness.py
+
+# 3. 查看版本 / 3D 视图 / 升级
 ~/.local/bin/codebase-memory-mcp --version
-~/.local/bin/codebase-memory-mcp cli --json list_projects
-
-# 2. 启用 3D 可视化图谱（v0.10.0 无 serve 子命令）
 ~/.local/bin/codebase-memory-mcp --ui=true --port=9749
-
-# 3. SQLite 碎片瘦身（务必先确认无 codebase-memory-mcp 进程写锁后再执行 VACUUM）
-sqlite3 ~/.cache/codebase-memory-mcp/<project>.db "VACUUM;"
-
-# 4. 升级至上游最新版
 curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash
 ```
