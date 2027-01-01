@@ -1,6 +1,6 @@
 # OpenViking 业务知识库检索指南 (OpenViking Lookup Reference)
 
-本文档为 `ba-to-dev` 技能的 **OpenViking 业务知识库检索** 专项参考，与 [`graph_lookup.md`](file:///Users/wujin/.chat/skills/ba-to-dev/references/graph_lookup.md)（代码知识图谱）、[`db_lookup.md`](file:///Users/wujin/.chat/skills/ba-to-dev/references/db_lookup.md)（数据库）配套使用，构成 **三域知识检索闭环**。
+本文档为 `ba-to-dev` 技能的 **OpenViking 业务知识库检索** 专项参考，与 [`graph_lookup.md`](file:///Users/wujin/.workbuddy/skills/ba-to-dev/references/graph_lookup.md)（代码知识图谱）、[`db_lookup.md`](file:///Users/wujin/.workbuddy/skills/ba-to-dev/references/db_lookup.md)（数据库）配套使用，构成 **三域知识检索闭环**。
 
 **核心理念**：知识图谱回答「代码怎么写的」，数据库回答「数据/参数实际是什么」，OpenViking 回答「**交易所业务规则与既有需求上下文是什么**」。撰写**第三章技术实现**与**评审纪要**前，先用 OpenViking 检索业务规则原文、既有需求/方案/用例，校准业务口径与边界，**杜绝大模型凭空推断交易所规则或业务语义**。
 

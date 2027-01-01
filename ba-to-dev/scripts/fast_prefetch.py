@@ -3,12 +3,12 @@
 """ba-to-dev 10x 提速并发预研引擎 (fast_prefetch.py)。
 
 将 Step 1（本地检索 / 平台骨架）与 Step 2 第 1 波次（常青库 / 需求依赖 /
-接口契约 / 菜单反查 / 订阅矩阵 / OpenViking / 本地代码 rg 初筛）
+接口契约 / 菜单反查 / 订阅矩阵 / OpenViking / 代码图谱首查，装有 rg 时加做本地代码初筛）
 合并为单命令并发执行，消除 6~10 轮 LLM 工具往返。
 
 2026-12-23 提速修订：CBM 代码知识图谱升为第一波首查（英文符号精准查询实测
 3~5.4s，旧结论「30~120s」仅适用于中文盲搜）；项目名以 list_projects 实测为准
-（dys 注册名即 `dys`）。无 rg 时不再静默跳过代码初筛，改由 CBM 承载。
+（dys 注册名即 `dys`）。无 rg 时代码初筛由图谱首查承担，不再回退 shell grep 扫全仓。
 
 用法:
     python3 fast_prefetch.py R2612110102
@@ -16,6 +16,8 @@
     python3 fast_prefetch.py R2612110102 --out /tmp/ba_prefetch_R2612110102.md
 """
 import argparse
+import datetime
+import json
 import concurrent.futures
 import os
 import re
@@ -51,6 +53,19 @@ CBM_PROJECTS = {
     "jzqs": "Volumes-Macintosh-HD_Data-Project-jzqs-src-src",
 }
 KB_FILE = SKILL_DIR / "references" / "graph_lookup.md"
+TIMING_LOG = Path.home() / ".workbuddy/skill-data/ba-to-dev/prefetch_timing.jsonl"
+
+
+def append_timing(record):
+    """每次预研自动追加一行耗时记录（替代手动 --profile 挂账，2026-12-27）。写失败静默忽略，不影响主流程。"""
+    try:
+        TIMING_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with TIMING_LOG.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 SYM_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]{3,})`")
 ZH_RE = re.compile(r"[\u4e00-\u9fa5]{2,6}")
 
@@ -191,37 +206,80 @@ def run_cmd(cmd, timeout=15, env_extra=None):
         return 1, "", str(e), time.perf_counter() - t0
 
 
+FM_REQ_RE = re.compile(r"^req_id:\s*['\"]?(R\d{10})", re.M)
+
+
+def _own_req_ids(path: Path, head: str):
+    """文档自身归属的需求号：文件名 R+10 位 + front matter req_id。"""
+    ids = set(re.findall(r"R\d{10}", path.name))
+    m = FM_REQ_RE.search(head)
+    if m:
+        ids.add(m.group(1))
+    return ids
+
+
 def search_local_demand(req_id: str):
-    """L1/L2/L3 检索本地需求分析目录。"""
+    """L1/L2/L3 检索本地需求分析目录。
+
+    返回 (path, tier, dt, ref_docs)。
+    L3 正文兜底须区分「正主」与「引用方」（2026-12-27 修正）：正文含该号的文档，
+    若其文件名/req_id 已归属其他需求号，则只是在相关链接/关联需求里引用了本号，
+    严禁当作本需求文档复用；仅「无他号归属」的隐身文档才算疑似正主，且须核对标题。
+    """
     t0 = time.perf_counter()
     if not DEMAND_DIR.is_dir():
-        return None, "missing_dir", time.perf_counter() - t0
+        return None, "missing_dir", time.perf_counter() - t0, []
 
     all_mds = sorted(DEMAND_DIR.rglob("*.md"))
     for p in all_mds:
         if req_id in p.name:
-            return p, "L1(文件名)", time.perf_counter() - t0
+            return p, "L1(文件名)", time.perf_counter() - t0, []
 
     for p in all_mds:
         head = p.read_text(encoding="utf-8", errors="ignore")[:800]
-        if re.search(rf"^req_id:\s*['\"]?{re.escape(req_id)}\b", head, re.M):
-            return p, "L2(front-matter)", time.perf_counter() - t0
+        m = FM_REQ_RE.search(head)
+        if m and m.group(1) == req_id:
+            return p, "L2(front-matter)", time.perf_counter() - t0, []
 
+    owners, refs = [], []
     for p in all_mds:
         txt = p.read_text(encoding="utf-8", errors="ignore")
-        if req_id in txt:
-            return p, "L3(正文兜底)", time.perf_counter() - t0
+        if req_id not in txt:
+            continue
+        own = _own_req_ids(p, txt[:800])
+        (refs if own and req_id not in own else owners).append(p)
 
-    return None, "miss", time.perf_counter() - t0
+    if owners:
+        return owners[0], "L3(疑似正主·须核对标题)", time.perf_counter() - t0, refs
+    if refs:
+        return None, "miss(仅被他文引用)", time.perf_counter() - t0, refs
+    return None, "miss", time.perf_counter() - t0, []
+
+
+STAFF_ID_FALLBACK = {"125360"}  # 受理人工号兜底；正文「姓名-工号」会被动态识别
+
+
+def _year_prefixes():
+    """动态年份窗口（今年 -3 ~ +2），替代写死的 2024/2025/2026，跨年不失效。"""
+    y = datetime.date.today().year
+    return tuple(str(v) for v in range(y - 3, y + 3))
+
+
+def _looks_like_date(code: str, years) -> bool:
+    """6~7 位且以窗口年份开头（如 202701 / 2027011）视为日期片段；5 位保留（菜单业务代码如 20000）。"""
+    return len(code) >= 6 and code.startswith(years)
 
 
 def extract_signals(text: str, title: str, req_id: str = ""):
     """从需求文本中提取接口号、文件编号、关联需求号、附件信号、核心词。"""
     func_codes = sorted(set(re.findall(r"(?<!\d)(\d{5,7})(?!\d)", text)))
-    # 过滤常见年份/日期前缀与员工号片段
-    func_codes = [c for c in func_codes if not c.startswith(("2025", "2026", "2024")) and c != "125360"]
-    # 覆盖 Q/A（回流/下发）、C（清算下场 C25/C26/C27）、S（参数下发 S05/S24）、P（参数文件 P32）
-    file_codes = sorted(set(re.findall(r"(?<![A-Za-z0-9])([QACSP]\d{2}[A-Z]?\d{0,2})(?![A-Za-z0-9])", text)))
+    # 过滤日期片段（动态年份窗口）与员工号（「吴进-125360」类姓名-工号 + 兜底集合）
+    years = _year_prefixes()
+    staff_ids = set(re.findall(r"[\u4e00-\u9fa5]{2,4}-(\d{5,7})(?!\d)", text)) | STAFF_ID_FALLBACK
+    func_codes = [c for c in func_codes if c not in staff_ids and not _looks_like_date(c, years)]
+    # 覆盖 Q/A（回流/下发）、C（清算下场 C25/C26/C27）、S（参数下发 S05/S24）、P（参数文件 P32）、
+    # T/L（P0#9 示例 T13/L28，2026-12-27 补齐，原正则漏识别导致永不自动核对）
+    file_codes = sorted(set(re.findall(r"(?<![A-Za-z0-9])([QACSPTL]\d{2}[A-Z]?\d{0,2})(?![A-Za-z0-9])", text)))
     # 关联需求号（排除自身 req_id）
     related_reqs = sorted({r for r in re.findall(r"\bR\d{10}\b", text) if r != req_id})
     # 附件信号（属性速览表「平台附件」行或 downloadUrl）
@@ -276,14 +334,24 @@ def scan_evergreen_wiki(keywords):
     return hits[:8], time.perf_counter() - t0
 
 
-def run_rg_code(patterns):
-    """用 ripgrep（无则回退到排除 .svn 的 grep）并发扫描本地代码仓。"""
-    if not patterns:
-        return [], 0.0
-    rg_bin = shutil.which("rg") or next(
+def _rg_bin():
+    """定位 ripgrep（PATH 或 Homebrew 常见路径）；未安装返回 None。"""
+    return shutil.which("rg") or next(
         (p for p in ("/opt/homebrew/bin/rg", "/usr/local/bin/rg") if os.path.isfile(p)),
         None,
     )
+
+
+def run_rg_code(patterns):
+    """仅在本机装有 ripgrep 时并发初筛本地代码仓。
+
+    2026-12-27 清理：删除「无 rg → shell grep -r 扫全仓」回退与 --deep-code 开关——
+    该路径即 R2612040089 实测的 48s 慢路径；无 rg 时代码域由图谱首查承担，
+    0 查询时报告会显式告警并给出 graph_fast gbk-grep 定向命令。
+    """
+    rg_bin = _rg_bin()
+    if not patterns or not rg_bin:
+        return [], 0.0
     t0 = time.perf_counter()
     pattern = "|".join(re.escape(p) for p in patterns[:6] if p)
     if not pattern:
@@ -294,18 +362,11 @@ def run_rg_code(patterns):
     def _scan_one(name, repo_path):
         if not repo_path.is_dir():
             return None
-        if rg_bin:
-            cmd = [
-                rg_bin, "-n", "--no-heading", "--max-count", "3",
-                "--max-filesize", "2M", "-g", "!.svn/**", "-g", "!.git/**",
-                pattern, str(repo_path),
-            ]
-        else:
-            cmd = [
-                "grep", "-rnE", "--max-count=3",
-                "--exclude-dir=.svn", "--exclude-dir=.git", "--exclude-dir=.code-review-graph",
-                pattern, str(repo_path),
-            ]
+        cmd = [
+            rg_bin, "-n", "--no-heading", "--max-count", "3",
+            "--max-filesize", "2M", "-g", "!.svn/**", "-g", "!.git/**",
+            pattern, str(repo_path),
+        ]
         rc, out, _, dt = run_cmd(cmd, timeout=10)
         if rc == 0 and out:
             lines = out.splitlines()[:12]
@@ -319,13 +380,50 @@ def run_rg_code(patterns):
     return results, time.perf_counter() - t0
 
 
+def run_drift_check(req_id, local_path):
+    """LOCAL_REUSE 可选：拉平台骨架到 /tmp，用 validate 同口径指纹比对本地一二章。只报告，绝不写本地文档。"""
+    try:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        from validate_ba_md import source_chapters_fingerprint  # noqa: PLC0415
+    except Exception as e:  # pragma: no cover
+        return f"- ⚠️ 漂移比对不可用：{e}"
+    skel = Path(f"/tmp/ba_drift_{req_id}.md")
+    skel.unlink(missing_ok=True)
+    rc, out, err, dt = run_cmd(
+        [sys.executable, str(SCRIPTS_DIR / "extract_demand.py"), req_id, "--online", "--out", str(skel)],
+        timeout=30,
+        env_extra={"NO_PROXY": "fintech.gtht.com.cn", "no_proxy": "fintech.gtht.com.cn"},
+    )
+    if rc in (3, 4):
+        why = "平台未返回需求描述正文" if rc == 3 else "平台不可达/鉴权失败"
+        return f"- ⚠️ **平台原文漂移比对失败**：{why}（rc={rc}），无法比对；本地文档未动"
+    if not skel.is_file():
+        return f"- ⚠️ **平台原文漂移比对失败**（rc={rc}，{(err or out)[:80]}），本地文档未动"
+    skel_text = skel.read_text(encoding="utf-8", errors="ignore")
+    if "未获取到平台描述正文" in skel_text:
+        return f"- ⚠️ **平台原文漂移比对失败**：平台未返回描述正文（鉴权/网络/缓存缺失），无法比对；本地文档未动（骨架 `{skel}`）"
+    h_local, _ = source_chapters_fingerprint(local_path.read_text(encoding="utf-8", errors="ignore"))
+    # 平台侧指纹直接取 extract_demand.py 写入骨架 front matter 的 source_hash（与 R11 同口径），
+    # 骨架无「三、技术实现」锚点，不能再走 source_chapters_fingerprint
+    m_h = re.search(r"^source_hash:\s*([0-9a-fA-F]{64})\s*$", skel_text, re.M)
+    h_plat = m_h.group(1).lower() if m_h else None
+    if not h_local or not h_plat:
+        return f"- ⚠️ **平台原文漂移比对**：未能定位一二章（本地 {bool(h_local)} / 平台 {bool(h_plat)}），平台骨架 `{skel}`"
+    if h_local == h_plat:
+        return f"- ✅ **平台原文无漂移**（一二章指纹一致 `{h_local[:12]}…`，{dt:.1f}s）"
+    return (f"- 🔴 **平台原文已漂移**：本地 `{h_local[:12]}…` ≠ 平台 `{h_plat[:12]}…`——"
+            f"平台骨架已存 `{skel}` 供 diff；建议用户确认后走 `--force` 覆盖一二章（本次未动本地文档）")
+
+
 def main():
     ap = argparse.ArgumentParser(description="ba-to-dev 10x 提速并发预研脚本")
     ap.add_argument("req_id", help="需求编号，如 R2612110102")
     ap.add_argument("--force", action="store_true", help="强制从平台拉取最新骨架")
     ap.add_argument("--kw", default="", help="逗号分隔的业务关键词，如 融资,平仓")
     ap.add_argument("--sym", default="", help="逗号分隔的代码符号/表名，如 t_order,GetMarginRate")
-    ap.add_argument("--deep-code", action="store_true", help="无 rg 时仍强制用 grep 扫全仓")
+    ap.add_argument("--drift-check", action="store_true",
+                    help="本地命中时额外拉平台骨架到 /tmp，比对一二章指纹（只报告不覆盖）")
+    ap.add_argument("--json", action="store_true", help="输出结构化 JSON（含信号/耗时/代码域状态/完整 Markdown 报告）")
     ap.add_argument("--out", default="", help="输出报告路径（默认打印到 stdout）")
     args = ap.parse_args()
 
@@ -336,7 +434,7 @@ def main():
         sys.exit(2)
 
     # Step 1: 本地检索 或 平台骨架拉取
-    local_path, hit_tier, dt_local = search_local_demand(req_id)
+    local_path, hit_tier, dt_local, ref_docs = search_local_demand(req_id)
     skel_path = None
     doc_text = ""
     title = ""
@@ -347,6 +445,7 @@ def main():
         title = m_h1.group(1).strip() if m_h1 else local_path.stem
     else:
         skel_path = Path(f"/tmp/ba_skel_{req_id}.md")
+        skel_path.unlink(missing_ok=True)  # 防误读上一轮残留骨架（2026-12-27）
         rc, out, err, dt_skel = run_cmd(
             [
                 sys.executable,
@@ -357,15 +456,22 @@ def main():
             env_extra={"NO_PROXY": "fintech.gtht.com.cn", "no_proxy": "fintech.gtht.com.cn"},
         )
         dt_local += dt_skel
-        if skel_path.is_file():
+        if rc == 0 and skel_path.is_file():
             doc_text = skel_path.read_text(encoding="utf-8", errors="ignore")
             m_h1 = re.search(r"^#\s+(.+)$", doc_text, re.M)
             title = m_h1.group(1).strip() if m_h1 else req_id
         else:
-            print(f"[ERR] 拉取平台骨架失败 (rc={rc}): {err or out}", file=sys.stderr)
-            sys.exit(1)
+            reason = {3: "平台未返回需求描述正文", 4: "平台不可达/鉴权失败/无需求数据",
+                      124: "平台拉取超时"}.get(rc, "平台骨架拉取失败")
+            print(f"[ERR] {reason} (rc={rc}): {(err or out)[-300:]}", file=sys.stderr)
+            if local_path:
+                print(f"[ERR] 本地文档未动：{local_path}——严禁在平台恢复前覆盖其一二章", file=sys.stderr)
+            else:
+                print("[ERR] 请恢复平台连通后重跑，或让用户粘贴需求原文走 GENERATE_DOC", file=sys.stderr)
+            sys.exit(rc if rc in (3, 4) else 1)
 
     func_codes, file_codes, related_reqs, att_urls, clean_title = extract_signals(doc_text, title, req_id)
+    drift_note = run_drift_check(req_id, local_path) if (args.drift_check and local_path and not args.force) else ""
     user_kws = [k.strip() for k in args.kw.split(",") if k.strip()]
     user_syms = [s.strip() for s in args.sym.split(",") if s.strip()]
 
@@ -415,7 +521,7 @@ def main():
             tasks["cbm"] = ex.submit(run_cbm_batch, cbm_queries)
 
         rg_patterns = list(dict.fromkeys(user_syms + func_codes[:4]))
-        if rg_patterns and (shutil.which("rg") or args.deep_code):
+        if rg_patterns and _rg_bin():
             tasks["rg"] = ex.submit(run_rg_code, rg_patterns)
 
     # 汇总报告
@@ -426,10 +532,28 @@ def main():
         f"- **本地文档**: `{local_path}`" if (local_path and not args.force) else f"- **平台骨架**: `{skel_path}`",
         f"- **自动识别信号**: 接口/功能号 `{func_codes or '无'}` | 文件编号 `{file_codes or '无'}`",
         f"- **关联需求与附件**: 关联需求 `{related_reqs or '无'}` | 附件链接 `{len(att_urls)} 个`",
-        "",
     ]
+    if local_path and not args.force and hit_tier.startswith("L3"):
+        lines.append(
+            "- ⚠️ **L3 疑似正主**：该文档文件名与 req_id 均无需求号，仅正文含本号——"
+            "复用前须核对其 H1 标题与平台标题一致，不一致则按 GENERATE_DOC 走 `--force` 重建"
+        )
+    if ref_docs:
+        lines.append(
+            f"- **被以下 {len(ref_docs)} 份文档引用（非本需求正主，可作关联需求线索）**: "
+            + "、".join(f"`{p.name}`" for p in ref_docs[:6])
+        )
+    if drift_note:
+        lines.append(drift_note)
+    # 空骨架护栏（2026-12-27）：extract_demand 在平台不可达时仍会生成「无正文」骨架且提示成功，
+    # --force 路径若据此覆盖一二章会把本地原文清空 —— 必须显式拦截
+    if skel_path and "未获取到平台描述正文" in doc_text:
+        lines.append("- 🔴 **平台未返回需求正文（鉴权/网络/缓存缺失）**：骨架一二章为空，"
+                     "**严禁用该骨架覆盖本地一二章**；请恢复平台连通后重跑，或请用户粘贴原文走 GENERATE_DOC")
+    lines.append("")
 
     wiki_hits, dt_wiki = tasks["wiki"].result()
+    timings = {"local": round(dt_local, 3), "wiki": round(dt_wiki, 3)}
     lines.append(f"## 1. 常青知识库命中 (钩子 A, {dt_wiki:.2f}s)")
     if wiki_hits:
         for sc, rel, vf in wiki_hits:
@@ -439,31 +563,37 @@ def main():
     lines.append("")
 
     rc_dep, out_dep, err_dep, dt_dep = tasks["dep"].result()
+    timings["dep"] = round(dt_dep, 3)
     lines.append(f"## 2. 需求依赖反查 ({dt_dep:.2f}s)")
     lines.append("```text\n" + (out_dep[:1500] if out_dep else (err_dep or "无输出")) + "\n```\n")
 
     if "iface" in tasks:
         rc_i, out_i, err_i, dt_i = tasks["iface"].result()
+        timings["iface"] = round(dt_i, 3)
         lines.append(f"## 3. 本地接口契约核对 ({dt_i:.2f}s)")
         lines.append((out_i[:2500] if out_i else f"未命中/错误: {err_i}") + "\n")
 
     if "menu" in tasks:
         rc_m, out_m, err_m, dt_m = tasks["menu"].result()
+        timings["menu"] = round(dt_m, 3)
         lines.append(f"## 4. 前台菜单双向反查 ({dt_m:.2f}s)")
         lines.append("```text\n" + (out_m[:1500] if out_m else (err_m or "无命中")) + "\n```\n")
 
     if "sub" in tasks:
         rc_s, out_s, err_s, dt_s = tasks["sub"].result()
+        timings["sub"] = round(dt_s, 3)
         lines.append(f"## 5. 文件订阅矩阵 ({dt_s:.2f}s)")
         lines.append("```text\n" + (out_s[:1500] if out_s else (err_s or "无命中")) + "\n```\n")
 
     if "openviking" in tasks:
         out_o, dt_o = tasks["openviking"].result()
+        timings["openviking"] = round(dt_o, 3)
         lines.append(f"## 6. OpenViking 业务规则并行检索 ({dt_o:.2f}s)")
         lines.append((out_o[:2400] if out_o else "- 无命中") + "\n")
 
     if "cbm" in tasks:
         cbm_res, dt_cbm = tasks["cbm"].result()
+        timings["cbm"] = round(dt_cbm, 3)
         lines.append(f"## 7. 代码知识图谱 CBM 首查 ({dt_cbm:.2f}s，查询 {len(cbm_queries)} 路)")
         if cbm_res:
             for sym, proj, matched, dt_r in cbm_res:
@@ -475,6 +605,7 @@ def main():
 
     if "rg" in tasks:
         rg_res, dt_rg = tasks["rg"].result()
+        timings["rg"] = round(dt_rg, 3)
         lines.append(f"## 8. 本地代码 ripgrep 初筛 ({dt_rg:.2f}s)")
         if rg_res:
             for repo_name, matched_lines, dt_r in rg_res:
@@ -483,10 +614,56 @@ def main():
         else:
             lines.append("- 未命中")
         lines.append("")
-    elif not shutil.which("rg"):
+    elif not _rg_bin() and cbm_queries:
         lines.append("## 8. 本地代码 ripgrep 初筛\n- 本机无 `rg` 二进制，代码初筛由第 7 节 CBM 图谱首查承担（不再静默跳过）\n")
 
+    # 代码域 0 查询显式告警（2026-12-27）：标题未命中 §8 字典且无 --sym、又无 rg 时，
+    # 代码域实际一条都没查，严禁被误读为「已检索无命中」
+    if not cbm_queries and "rg" not in tasks:
+        hint_syms = ",".join(func_codes[:4]) if func_codes else "英文符号,表名"
+        lines.append(
+            "## 7. ⚠️ 代码域本轮 0 查询（未检索 ≠ 无命中）\n"
+            "- 标题未命中 `graph_lookup.md` §8 预映射字典且未提供 `--sym`，CBM 未发起任何查询；"
+            + ("本机无 `rg`，ripgrep 初筛亦未执行\n" if not _rg_bin() else "ripgrep 初筛无可用检索词\n")
+            + "- **严禁据此判「无改造点 / 无图谱」**：补 `--sym` 重跑，或定向检索：\n"
+            "  - `python3 ~/.workbuddy/skills/_shared/graph_fast.py search --project all <英文符号>`\n"
+            "  - 功能号/字段类：`python3 ~/.workbuddy/skills/_shared/graph_fast.py gbk-grep --project <jzjy|dys|jzqs|grc|cszx> <检索词>`"
+            f"（候选：`{hint_syms}`）\n"
+        )
+
     report = "\n".join(lines)
+    timings["total"] = round(time.perf_counter() - t_start, 3)
+    code_status = "not_queried" if (not cbm_queries and "rg" not in tasks) else "queried"
+    record = {
+        "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+        "req_id": req_id,
+        "hit_tier": hit_tier,
+        "force": bool(args.force),
+        "code_domain": code_status,
+        "empty_skeleton": bool(skel_path and "未获取到平台描述正文" in doc_text),
+        "timings": timings,
+        "slowest": max(((k, v) for k, v in timings.items() if k != "total"), key=lambda kv: kv[1], default=(None, 0))[0],
+    }
+    append_timing(record)
+
+    if args.json:
+        payload = dict(record)
+        payload.update({
+            "local_path": str(local_path) if (local_path and not args.force) else None,
+            "skeleton_path": str(skel_path) if skel_path else None,
+            "ref_docs": [str(p) for p in ref_docs],
+            "signals": {"func_codes": func_codes, "file_codes": file_codes,
+                        "related_reqs": related_reqs, "attachments": att_urls},
+            "drift": drift_note or None,
+            "report_markdown": report,
+        })
+        out = json.dumps(payload, ensure_ascii=False, indent=2)
+        if args.out:
+            Path(args.out).write_text(out, encoding="utf-8")
+            print(f"OK: wrote {args.out} ({total_dt:.2f}s)")
+        else:
+            print(out)
+        return
     if args.out:
         out_path = Path(args.out)
         out_path.write_text(report, encoding="utf-8")

@@ -94,7 +94,8 @@ disable: false
 
 | 类别 | 路径 / 动作 |
 |:--|:--|
-| 决策记录（可选，重大决策） | `/Volumes/Macintosh HD_Data/obsidian/100_Projects/需求管理/决策记录-<主题>-YYYYMMDD.md` |
+| 决策前现状查证（必做） | 涉及券商业务/系统方案选型时，先读 `/Volumes/Macintosh HD_Data/obsidian/200_Knowledge/` 对应 `ba-*.md` 业务主页与附录四「待确认」边界（有 🟢 fresh 逆向稿同步对照 `100_Projects/代码逆向/`），再构建双方钢人论证 |
+| 决策记录（可选，重大决策） | `/Volumes/Macintosh HD_Data/obsidian/100_Projects/需求分析/决策记录-<主题>-YYYYMMDD.md` |
 | 记录内容 | 选择 / 两方向要点 / 关键分歧 / 最终判断 / 判断前提 / 复盘触发条件 |
 | 操作登记 | 重大决策写 `999_Meta/log.md` 摘要 |
 

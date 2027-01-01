@@ -305,6 +305,24 @@ async def fetch_demand_title(page, headers, demand_id):
     except Exception:
         return demand_id, ""
 
+def find_cached_chromium():
+    """当前 playwright 期望的 headless shell 缺失时，回退到 ms-playwright 缓存中已安装的版本。"""
+    import glob
+    env_path = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+    if env_path and os.path.exists(env_path):
+        return env_path
+    cache_root = os.path.expanduser("~/Library/Caches/ms-playwright")
+    candidates = sorted(
+        glob.glob(os.path.join(cache_root, "chromium_headless_shell-*", "chrome-headless-shell-*", "chrome-headless-shell"))
+        + glob.glob(os.path.join(cache_root, "chromium-*", "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium")),
+        reverse=True,
+    )
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return None
+
+
 async def create_epic_workflow(demand_inputs, ref_epic_code="PG202204-0269", custom_name=None, dry_run=False):
     demand_ids = parse_demand_ids(demand_inputs)
     if not demand_ids:
@@ -312,7 +330,15 @@ async def create_epic_workflow(demand_inputs, ref_epic_code="PG202204-0269", cus
         return None
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        exe = None
+        try:
+            browser = await p.chromium.launch(headless=True)
+        except Exception as e:
+            exe = find_cached_chromium()
+            if not exe:
+                raise
+            print(f"ℹ️ 默认 Chromium 不可用，回退缓存浏览器：{exe}")
+            browser = await p.chromium.launch(headless=True, executable_path=exe)
         storage_path = SESSION_FILE if os.path.exists(SESSION_FILE) else None
         context = await browser.new_context(storage_state=storage_path)
         page = await context.new_page()

@@ -30,7 +30,8 @@ agent_created: true
 - 扫描目录（以 Obsidian vault 根 `/Volumes/Macintosh HD_Data/obsidian` 为基准）：
   - `300_Resources/工作周报/` — 本季度各周报（核心线索）
   - `300_Resources/会议纪要/` — 本季度会议决策
-  - `100_Projects/需求分析/`、`100_Projects/设计文档/`、`100_Projects/代码逆向/`、`100_Projects/进度跟踪/`、`100_Projects/需求管理/`
+  - `100_Projects/需求分析/`、`100_Projects/设计文档/`、`100_Projects/代码逆向/`、`100_Projects/交易推演/`、`100_Projects/进度跟踪/`
+  - `200_Knowledge/` — 本季度新增或大幅刷新的 `ba-*.md` 部门业务知识主页与知识沉淀成果
 - 检索方式：先用 `Glob`/`Bash ls -lt` 按文件名日期与 mtime 圈定候选，再 `Read` 关键文件；对每个专项至少取 1 份一手材料佐证。
 - **批量整理假信号剔除**：若某目录大量文件 mtime 落在同一分钟（批量 lint/重命名所致），整批剔除，仅保留落在互不相同具体时刻、或文件名带日期前缀的真实改动。宁可少列，不把批量快照当工作量。
 - 输出素材清单：按"专项主线"归类（如监管应急、核心逻辑深化、QFII 专项、信创储备、AI 治理），为每章准备 3~5 条一手佐证。

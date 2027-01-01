@@ -30,7 +30,6 @@
     "subscription_script": "subscription_matrix.py",
     "shared_source": "_shared/SHARED.md",
     "sync_script": "sync_shared.py",
-    "a37_consumer": "低延时交易系统(虚拟)",
     "db_first": "DB-First",
     "fwzl_mcp": "fwzl-mcp",
     "fwzl_endpoint": "https://sg.gtht.com.cn/api/v1/mcp/byApplication/fwzlMcpServer/mcp",

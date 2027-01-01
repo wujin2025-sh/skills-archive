@@ -5,7 +5,6 @@
   python3 validate_ba_md.py <file.md> [--fix]
   python3 validate_ba_md.py <dir>   [--fix]   # 目录则递归校验全部 .md
   python3 validate_ba_md.py <file.md> --emit-hash   # 输出一、二章正文 sha256（供写入 front matter source_hash）
-  python3 fix_reqid_filenames.py <dir> [--apply]  # 历史文件名补号（9 位残缺号 → R+10 位），默认 dry-run
 
 规则清单:
   R1 (P0) 文件名规范      : YYYYMMDD-R26xxxxxxxx-标题.md；需求号必须 R + 10 位，标题首字符允许中文/字母/【
@@ -37,6 +36,24 @@
                             「YYYY年MM月DD日经[受理人真名]与**[部门]**[提交人]和**技术研发部**…沟通评审通过」。
                             收窄口径：存量历史格式变体（经与/受理人加粗/部门名后空格/日期单位数/沟通评审无"通过"）不纳入、
                             全库零误伤，由 review_minutes_guide.md 硬约束①~⑦在生成时约束。--fix 不自动改写（真名需人工判定）。
+  R14(P0) 集中营运另提需求  : 第2项改造范围不得列「集中营运系统」（第1项写明「一并承接」时豁免）。
+                            created ≥ 2026-12-11 生效。
+  R15(P0) 低延时禁括号域    : 评审纪要内「低延时交易系统(…域/虚拟)」一律报错（KGBP 括注合法）；
+                            Front Matter system 带域 → P1。created ≥ 2026-11-23 生效。
+  R16(P1) 「无」须留依据    : 第4/8项只写「无」未附依据 → 告警（应写「无；依据：…」）。created ≥ 2026-12-27 生效。
+  R17(P1) 四向映射表        : 改造范围 ≥2 系统而无「改造点与溯源映射清单」→ 告警。created ≥ 2026-12-27 生效。
+  R18(P1) 层级标签白名单  : tags 中「一级/二级」须取自 ba-knowledge-detail taxonomy.json；写了「🔖 沉淀候选」
+                            必须带至少 1 个白名单标签。created ≥ 2026-12-27 生效。
+  R19(P0) 评审纪要准确性  : 评审纪要面向业务/测试/开发三方，只写已拍板定论；禁含「【关联线索】」、关联需求号参照
+                            建议、OpenViking/图谱/dbq/fwzl-mcp 等检索过程措辞与 🟢/🟡/🔴 证据状态标记。
+                            created ≥ 2026-12-28 生效。线索一律放三/四章或「相关链接」。
+  R20(P1) 评审纪要接口号  : 评审纪要禁写需求原文（一二章）未明确提及的具体接口/功能号（5~8 位独立数字），
+                            避免技术实证号误入评审口径造成错误；原文明确提及的号码、以及文档内以
+                            「用户明确指定/用户提示确认/用户口径」标注的号码豁免。
+                            updated ≥ 2026-12-29 生效。
+  R21(P1) 一二章裸标签    : 一二章原文中的 XML/HTML 标签行须用 ```xml 代码块包裹（原文字符零改动），
+                            否则 Markdown 渲染器当作 HTML 块吞掉，留下大片空白。updated ≥ 2026-12-29 生效。
+                            （R14~R21 按规则固化日期门控，存量文档不追溯，见 RULE_SINCE）
 
 -- content-check 说明（2026-11-12 新增强化，防系统性幻觉）:
   * R7 依赖权威系统清单 /Volumes/Macintosh HD_Data/WorkBuddy/需求分析/rules-raw/system_list.csv（技能 P0#3 挂载，编码为 UTF-8）；
@@ -278,6 +295,185 @@ def _sys_token_ok(tok, sys_names):
         ):
             return True
     return False
+
+
+def _review_items(region):
+    """解析评审纪要区间 → {序号: 小节正文}。"""
+    pos = [(m.start(), m.end(), int(m.group(1))) for m in ITEM_RE.finditer(region)]
+    out = {}
+    for k, (_, e, num) in enumerate(pos):
+        nxt = pos[k + 1][0] if k + 1 < len(pos) else len(region)
+        body = region[e:nxt]
+        ts = re.search(r"^\s*预计上线日期：", body, re.M)
+        out.setdefault(num, body[:ts.start()] if ts else body)
+    return out
+
+
+# 规则生效日（= 用户固化/本规则上线日），仅约束 created ≥ 该日的文档
+RULE_SINCE = {
+    "R14": "2026-12-11",  # 集中营运系统默认另提需求（P0#3 / P0#19 例外二）
+    "R15": "2026-11-23",  # 低延时交易系统禁带括号域（P0#3）
+    "R16": "2026-12-27",  # 第 4/8 项写「无」须留依据（P0#21）
+    "R17": "2026-12-27",  # 多系统需求须有四向映射表（P0#20 锚点⑤）
+    "R18": "2026-12-27",  # 层级标签须取自 taxonomy.json 白名单（与 ba-knowledge-detail 共用）
+    "R19": "2026-12-28",  # 评审纪要只写已拍板定论，禁含关联线索/检索过程/证据状态标记
+    "R20": "2026-12-29",  # 评审纪要禁写一二章原文未明确提及的具体接口/功能号
+    "R21": "2026-12-29",  # 一二章裸 XML/HTML 标签须包代码块，防渲染大片空白
+    "R22": "2027-01-01",  # 2027起取消专项子目录，tags须带1个主一级/二级业务标签；正文涉史诗号须填epic
+}
+TAXONOMY_JSON = os.path.expanduser("~/.workbuddy/skills/ba-knowledge-detail/references/taxonomy.json")
+
+
+def load_taxonomy_tags():
+    """返回白名单 {一级/二级}；词表缺失/损坏返回 None（R18 降级跳过）。"""
+    try:
+        import json
+        with open(TAXONOMY_JSON, encoding="utf-8") as f:
+            tax = json.load(f).get("taxonomy") or {}
+        return {f"{l1}/{l2}" for l1, l2s in tax.items() for l2 in l2s} or None
+    except (OSError, ValueError):
+        return None
+_DOMAIN_RE = re.compile(r"低延时交易系统\s*[（(]\s*[^）)]*(?:域\d*|虚拟)\s*[）)]")  # 含「创新域2」「大集中-信创域2」
+# R19 (P0) 评审纪要对业务/测试/开发三方，只保留已拍板定论；下列均属 BA 溯源/分析态内容
+_REVIEW_CLUE_RE = re.compile(
+    r"【关联线索】|关联线索|非平台登记|OpenViking|graph_fast|fwzl-mcp|dbq|[🟢🟡🔴]"
+)
+# R20 (P1) 具体接口/功能号（5~8 位独立数字）；一二章原文出现过的号码豁免
+_REVIEW_IFACE_NO_RE = re.compile(r"(?<![\dA-Za-z])\d{5,8}(?![\dA-Za-z])")
+
+
+def check_user_hardened_rules(text, bounds, fname=""):
+    """R14~R21：把文字里「用户固化/用户强制」的高频纠错项变成机器门禁。"""
+    probs = []
+    if bounds is None:
+        return probs
+    # 生效日判定：front matter created 优先，缺失则取文件名 YYYYMMDD；两者皆无视为存量（跳过，R2 已会报缺 created）
+    m_cr = re.search(r"^created:\s*['\"]?(\d{4}-\d{2}-\d{2})", text, re.M)
+    m_up = re.search(r"^updated:\s*['\"]?(\d{4}-\d{2}-\d{2})", text, re.M)
+    m_fn = re.match(r"^(\d{4})(\d{2})(\d{2})-", fname)
+    created = m_cr.group(1) if m_cr else ("-".join(m_fn.groups()) if m_fn else "0000-00-00")
+    updated = m_up.group(1) if m_up else created
+
+    def on(rule, use_updated=False):
+        # R19 按 max(created, updated) 门控：需求平台创建日可能早于规则固化日，但评审纪要为规则固化后新写/新改
+        return (max(created, updated) if use_updated else created) >= RULE_SINCE[rule]
+
+    region = text[bounds[0]:bounds[1]]
+    items = _review_items(region)
+    item1, item2 = items.get(1, ""), items.get(2, "")
+
+    # R14 (P0) 集中营运系统不得列入第 2 项改造范围（用户明确要求一并承接时豁免）
+    if on("R14") and "集中营运系统" in item2 and "一并承接" not in item1:
+        probs.append(("R14", "P0",
+                      "第2项【改造范围】列入了「集中营运系统」——涉及集中营运系统改造默认另提需求："
+                      "第2项不列、第4项照录并注明「默认另提需求承接」、第8项详述配合、第1项一句话写明（P0#3）；"
+                      "若用户明确要求本需求一并承接，请在第1项写明「一并承接」"))
+    # 注：第4项提及集中营运菜单不等于改造（常见「沿用既有菜单」），语义判断交人工，不做机器告警（实测 2 例假阳性）
+
+    # R15 (P0) 评审纪要内低延时交易系统禁带括号域（KGBP 括注合法；三章证据引用的接口平台原始系统名不在本规则范围）
+    if on("R15"):
+        for dm in sorted(set(_DOMAIN_RE.findall(region))):
+            probs.append(("R15", "P0",
+                          f"评审纪要出现带括号域写法「{dm}」——一律只写统称「低延时交易系统」，"
+                          "域归属留给拆 Story 阶段（P0#3，2026-11-23 用户强制）"))
+        m_sys = re.search(r"^system:\s*(.+)$", text, re.M)
+        if m_sys and _DOMAIN_RE.search(m_sys.group(1)):
+            probs.append(("R15", "P1",
+                          f"Front Matter system 字段带括号域：{m_sys.group(1).strip()[:40]}（应写「低延时交易系统」）"))
+
+    # R16 (P1) 第 4/8 项写「无」须留一句依据（如「无；依据：…」）
+    if on("R16"):
+        for num, label in ((4, "前端界面"), (8, "联测涉及系统")):
+            body = items.get(num, "").strip().strip("：:").strip()
+            if re.fullmatch(r"无[。.]?", body):
+                probs.append(("R16", "P1",
+                              f"第{num}项【{label}】只写了「无」未留判定依据——应写「无；依据：…」（P0#21，严禁用「无」掩盖未检索）"))
+
+    # R17 (P1) 改造范围 ≥2 系统时须有「改造点与溯源映射清单」（四向映射，锚点⑤）
+    if on("R17"):
+        systems = [s for s in re.split(r"[,，、\s]+", item2.strip().strip("：:")) if s.endswith("系统")]
+        if len(set(systems)) >= 2 and not re.search(r"改造点与溯源映射|四向映射", text):
+            probs.append(("R17", "P1",
+                          f"改造范围 {len(set(systems))} 个系统（中大型需求）但未见「改造点与溯源映射清单（四向映射）」——"
+                          "须在三（三）逐条列「编号→溯源→伪代码→用例」（P0#20 锚点⑤）"))
+
+    # R18 (P1) 层级标签白名单 + 沉淀候选必带标签（ba-knowledge-detail diff_scan 靠标签匹配需求文档）
+    if on("R18"):
+        wl = load_taxonomy_tags()
+        m_tags = re.search(r"^tags:\s*\[(.*?)\]", text, re.M)
+        tags = [t.strip().strip("'\"") for t in (m_tags.group(1).split(",") if m_tags else []) if t.strip()]
+        if wl is not None:
+            for t in tags:
+                if "/" in t and t not in wl:
+                    probs.append(("R18", "P1",
+                                  f"层级标签「{t}」不在 taxonomy.json 26 条白名单内——须按 ba-knowledge-detail 词表取值"
+                                  "（否则知识库增量扫描匹配不到本文档）"))
+            if "🔖 沉淀候选" in text and not any(t in wl for t in tags):
+                probs.append(("R18", "P1",
+                              "已写「🔖 沉淀候选」但 tags 未带白名单「一级/二级」标签——钩子 B 要求同步打标，"
+                              "否则 ba-knowledge-detail 无法把候选归到对应手册"))
+
+    # R22 (P1) 2027起取消专项子目录：需求文档须带至少 1 个白名单「一级/二级」业务标签；正文含 PG 史诗号时 Front Matter 须填 epic
+    if on("R22"):
+        wl = load_taxonomy_tags()
+        m_tags = re.search(r"^tags:\s*\[(.*?)\]", text, re.M)
+        tags = [t.strip().strip("'\"") for t in (m_tags.group(1).split(",") if m_tags else []) if t.strip()]
+        if wl is not None and not any(t in wl for t in tags):
+            probs.append(("R22", "P1",
+                          "tags 未包含 taxonomy.json 白名单「一级/二级」业务标签——2027 年起需求分析仅按季度归档，"
+                          "须打 1 个主业务标签以支持跨季聚合与知识库映射"))
+        fm_end = text.find("\n---", 3)
+        fm_block = text[3:fm_end] if text.startswith("---") and fm_end != -1 else ""
+        body_part = text[fm_end + 4:] if fm_end != -1 else text
+        m_pg = re.search(r"\b(PG\d{6}-\d{3,4})\b", body_part)
+        if m_pg and not re.search(r"^epic:\s*\S+", fm_block, re.M):
+            probs.append(("R22", "P1",
+                          f"正文提及史诗编号 {m_pg.group(1)} 但 Front Matter 缺少 epic 字段——"
+                          f"建议补充 `epic: {m_pg.group(1)}` 以便按专项聚合"))
+
+    # R19 (P0) 评审纪要禁含非定论线索/检索过程/证据状态标记（2026-12-28 用户强制，R2612250012）
+    if on("R19", use_updated=True):
+        hits = sorted(set(_REVIEW_CLUE_RE.findall(region)))
+        if hits:
+            probs.append(("R19", "P0",
+                          f"评审纪要出现非定论/分析态内容 {hits}——评审纪要面向业务、测试、开发三方，"
+                          "只写已拍板定论口径；关联线索、检索工具与证据状态一律移出评审纪要，"
+                          "放三/四章或「相关链接」（2026-12-28 用户强制）"))
+
+    # R20 (P1) 评审纪要禁写原文未明确提及的具体接口/功能号（2026-12-29 用户强制，R2612070136）
+    if on("R20", use_updated=True):
+        i1 = text.find("#### **一、需求背景**")
+        i3 = text.find("#### **三、技术实现**")
+        raw_ch12 = text[i1:i3] if (0 <= i1 < i3) else ""
+        # 豁免集合：一二章原文明确提及 + 文档内「用户明确指定/用户口径/用户补充/用户提示确认」行里明确给出的接口号
+        explicit_lines = " ".join(re.findall(r"用户(?:明确|提示)?(?:指定|确认|口径|补充)[^\n]*", text))
+        allowed = set(_REVIEW_IFACE_NO_RE.findall(raw_ch12)) | set(_REVIEW_IFACE_NO_RE.findall(explicit_lines))
+        bad = sorted(set(_REVIEW_IFACE_NO_RE.findall(region)) - allowed)
+        if bad:
+            probs.append(("R20", "P1",
+                          f"评审纪要出现需求原文/用户均未明确指定的具体接口/功能号 {bad}——"
+                          "除非一二章原文提到，或用户明确指定/提示确认了该接口（文档内以「用户明确指定/用户提示确认/用户口径」标注），"
+                          "否则评审纪要一律用业务口径表述（试算/查询/通知等），"
+                          "技术实现层的接口号只放三/四章（2026-12-29 用户强制；2026-12-30 补充用户提示确认豁免）"))
+
+    # R21 (P1) 一二章裸 XML/HTML 标签须包代码块，否则渲染吞为空白（2026-12-29 用户强制，R2612280087）
+    if on("R21", use_updated=True):
+        _, ch12 = source_chapters_fingerprint(text)
+        if ch12:
+            in_fence = False
+            bad = []
+            for ln in ch12.splitlines():
+                if ln.strip().startswith("```"):
+                    in_fence = not in_fence
+                    continue
+                if not in_fence and re.match(r"^\s*<[A-Za-z][^>]*>", ln):
+                    bad.append(ln.strip()[:40])
+            if bad:
+                probs.append(("R21", "P1",
+                              f"一二章存在 {len(bad)} 行未包代码块的裸 XML/HTML 标签（如 {bad[0]}）——"
+                              "Markdown 渲染器会将其当作 HTML 块吞掉、留下大片空白；"
+                              "请用 ```xml 围栏包裹，原文字符保持不变并重算 source_hash"))
+    return probs
 
 
 def check_file(path, fix=False):
@@ -627,6 +823,11 @@ def check_file(path, fix=False):
                 hint = "（相对路径层级疑似少跳一级，注意文档位于 100_Projects/需求分析/ 时引用库根需 ../../）"
             problems.append(("R12", "P1",
                              f"Markdown 链接指向不存在文件: {raw} → 解析为 {full}{hint}"))
+
+    # ---- R14~R21 用户固化规则机器兜底（2026-12-27 新增，R19 2026-12-28，R20/R21 2026-12-29）----
+    # 原则：每条规则按「用户固化日期」门控，仅约束 created ≥ 生效日的文档，存量不追溯
+    # （对齐 AGENTS.md「只约束新增」与 R13 「避免全库误伤」口径）。无 created 视为新文档。
+    problems.extend(check_user_hardened_rules(text, bounds, name))
 
     # ---- R10 六段闭环交付完整性（P0，2026-11-20 新增，借鉴 universal-requirement-review「发送前强制检查」）----
     # 校验文档是否达到"可一次交付"的六段完整闭环：一需求背景/二需求内容/三技术实现/四需求矛盾审计/

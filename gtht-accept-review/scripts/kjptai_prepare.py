@@ -11,9 +11,12 @@ kjptai MCP 通用 prepare + 令牌提取工具（gtht-story-split / gtht-accept-
   python kjptai_prepare.py --tool create_story --args '{"demandId":"R2608130111", ...}'
   python kjptai_prepare.py --tool start_technical_evaluation --args '{"demandId":"R2608130111","reloadEvaluateMessage":"0"}'
   python kjptai_prepare.py --tool add_requirement_review_minutes --args '{"demandId":"...", ...}'
+  python kjptai_prepare.py --tool add_requirement_review_minutes --md <需求MD> --submit
+      # 注意：本工具为「新增一条会议纪要」，不覆盖平台已有旧版纪要，需求状态不变
   python kjptai_prepare.py --tool review_requirement --args '{...}' --submit
       # --submit：prepare 成功后自动携带 confirmed=true 提交（--yes 语义，仅显式指定启用，默认仅 prepare）
 
+  # 2026-12-28 P2 落地：补纪要 prepare / submit 输出「新增一条、非覆盖旧纪要」提示
   # 2026-12-15 优化：--md 一键组参（免写临时脚本、免手工拼 3KB HTML 与交付时间）
   python kjptai_prepare.py --tool review_requirement --md <需求MD> --submit
   python kjptai_prepare.py --tool review_requirement --md <需求MD> --wishdate platform --submit
@@ -60,6 +63,26 @@ SESSION_TTL = 300  # 秒（5 分钟），期间复用 initialize 的 sessionId�
 
 # --md 模式支持的工具与落库后 front matter 状态映射
 MD_TOOLS = ("accept_requirement", "review_requirement", "add_requirement_review_minutes")
+MINUTES_TOOL = "add_requirement_review_minutes"
+
+
+# 2026-12-28 P2（R2612240467 优化点落地）：补纪要 = 新增一条且保留旧版纪要
+def print_minutes_append_notice(tool, args=None):
+    """补纪要场景明确「新增一条、非覆盖」，避免用户误以为旧版纪要已被替换（2026-12-28 P2）。"""
+    if tool != MINUTES_TOOL:
+        return
+    title = (args or {}).get("title") or "（默认会议主题）"
+    print("== ⚠️ 补纪要语义提示（新增，非覆盖）==")
+    print("  本操作为「新增一条会议纪要」，不会覆盖已存在的旧版纪要；")
+    print("  若平台已存在旧纪要，新旧将并存，需求状态保持不变。")
+    print("  本次会议主题：%s（可据此区分新旧纪要）" % title)
+
+
+def _print_minutes_success_hint(args):
+    """提交 SUCCESS 后重申新增语义，覆盖 --submit / --submit-cached 两条路径。"""
+    print("  ℹ️ 已新增一条会议纪要（非覆盖旧纪要）：旧版纪要仍保留，需求状态不变。")
+    print("     本次会议主题：%s（可据此区分新旧纪要）"
+          % ((args or {}).get("title") or "（默认）"))
 STATUS_AFTER = {"accept_requirement": "讨论中", "review_requirement": "待拆分"}
 RE_FM_REQ_ID = re.compile(r"^req_id:\s*(R\d{6,})\s*$", re.M)
 RE_H1 = re.compile(r"^#\s+(.+?)\s*$", re.M)
@@ -288,8 +311,15 @@ def build_args_from_md(md_path, tool, demand_id=None, wishdate="md", extra=None)
     return args, meta
 
 
-def print_caliber(meta):
-    """打印口径裁决（--md 组参时透明可见，避免默默采用某一口径）"""
+def print_caliber(meta, tool=None):
+    """打印口径裁决（--md 组参时透明可见，避免默默采用某一口径）
+
+    2026-12-31 P2：补纪要（tool=add_requirement_review_minutes）不写 reviewDeliveryTime，
+    冲突时只打印 ℹ️ 提示，不提示「按 --wishdate 定案/切换」，避免无意义追问。
+    2026-12-28 P2：受理 prepare（tool=accept_requirement）额外同屏输出
+    「检4 A/B 两口径 + 一次确认连跑定案提示」，让用户在受理确认时即可一并
+    裁决交付时间口径，无需回看上一轮 query_flow 输出。
+    """
     cal = (meta or {}).get("caliber") or {}
     if not cal:
         return
@@ -302,13 +332,46 @@ def print_caliber(meta):
         print("  平台 wishDate :", wish)
     print("  采用(--wishdate=%s): %s" % (cal.get("pref"), cal.get("chosen") or "（无）"))
     if cal.get("conflict"):
-        print("  ⚠️ 两口径不一致（平台 wishDate=%s → %s / 纪要 %s → %s）；"
-              "本次按 --wishdate=%s 定案，切换请加 --wishdate platform|md"
-              % (wish or "（无）", cal.get("platform") or "（算不出）",
-                 cal.get("month") or "（无）", cal.get("md") or "（算不出）",
-                 cal.get("pref")))
+        if cal.get("acknowledged"):
+            print("  ⚠️ 两口径不一致（平台 wishDate=%s → %s / 纪要 %s → %s）；"
+                  "front matter 已留痕口径 %s，本次沿用不再追问"
+                  % (wish or "（无）", cal.get("platform") or "（算不出）",
+                     cal.get("month") or "（无）", cal.get("md") or "（算不出）",
+                     cal.get("chosen") or "（无）"))
+        elif tool == MINUTES_TOOL:
+            print("  ℹ️ 两口径不一致（平台 wishDate=%s → %s / 纪要 %s → %s）；"
+                  "本次仅新增会议纪要、不写 reviewDeliveryTime，仅提示不需定案"
+                  % (wish or "（无）", cal.get("platform") or "（算不出）",
+                     cal.get("month") or "（无）", cal.get("md") or "（算不出）"))
+        else:
+            print("  ⚠️ 两口径不一致（平台 wishDate=%s → %s / 纪要 %s → %s）；"
+                  "本次按 --wishdate=%s 定案，切换请加 --wishdate platform|md"
+                  % (wish or "（无）", cal.get("platform") or "（算不出）",
+                     cal.get("month") or "（无）", cal.get("md") or "（算不出）",
+                     cal.get("pref")))
     if cal.get("acknowledged"):
         print("  ℹ️ front matter 已有口径留痕（plan_month），本次沿用")
+
+    if tool == "accept_requirement":
+        pref = cal.get("pref") or "md"
+        chosen = cal.get("chosen") or "（算不出）"
+        print("== 检4 两口径 · 一次确认连跑定案（受理 → 评审）==")
+        if cal.get("conflict"):
+            print("  A 纪要口径 : 预计交付 %s（预计上线 %s）%s"
+                  % (cal.get("md") or "（算不出）", cal.get("month") or "（无）",
+                     "  ← 当前默认 --wishdate md" if pref == "md" else ""))
+            print("  B 平台口径 : 预计交付 %s（平台 wishDate=%s）%s"
+                  % (cal.get("platform") or "（算不出）", wish or "（无）",
+                     "  ← 当前 --wishdate platform" if pref == "platform" else ""))
+        else:
+            print("  唯一口径   : %s（--wishdate=%s）" % (chosen, pref))
+        if cal.get("acknowledged"):
+            decision = "沿用 front matter 已留痕口径"
+        else:
+            decision = "按 --wishdate=%s 定案" % pref
+        print("  确认含义   : 受理步仅 待受理→讨论中，不写 reviewDeliveryTime；"
+              "确认后自动评审将%s并落库 %s" % (decision, chosen))
+        print("  切换口径   : 评审步命令改加 --wishdate platform|md（A=md / B=platform）")
 
 
 def _sync_md_after_submit(md_path, tool, out):
@@ -363,6 +426,8 @@ def _do_submit(url, headers, tool, args, token, update, sid, request_id, submit_
     if ok:
         print("  SUCCESS：")
         print(msg[:1500])
+        if tool == MINUTES_TOOL:
+            _print_minutes_success_hint(out.get("args"))
     else:
         print("  ERROR:", err)
         print("  摘要:", msg[:1500])
@@ -428,6 +493,7 @@ def main():
         print("  tool       =", tool)
         print("  requestId  =", request_id, "（复用首轮，服务端确认令牌未刷新）")
         print("  sessionId  =", sid)
+        print_minutes_append_notice(tool, cached_args)
         _do_submit(url, headers, tool, cached_args, token, update, sid,
                    request_id, submit_args, cached, "--submit-cached",
                    md_path=cached.get("md"), sync_md=a.sync_md)
@@ -451,7 +517,7 @@ def main():
         if "mettingSummary" in args:
             print("  mettingSummary     = %d 字符（含预计上线日期行）"
                   % len(args["mettingSummary"]))
-        print_caliber(meta)
+        print_caliber(meta, tool=tool)
     elif not a.args:
         ap.error("--tool 需配合 --args 或 --md（除非使用 --submit-cached）")
     else:
@@ -517,6 +583,7 @@ def main():
                      "md": out.get("md"),
                      "reviewDeliveryTime": args.get("reviewDeliveryTime")})
 
+    print_minutes_append_notice(tool, args)
     print("== 确认摘要 ==")
     print(summary)
     print("\n== 提交参数（已保存到 %s）==" % saved_path)

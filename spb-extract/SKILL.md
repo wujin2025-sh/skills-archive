@@ -59,6 +59,9 @@ python3 /Users/wujin/.workbuddy/skills/spb-extract/scripts/upt_extract.py jzjy
 
 > [!NOTE]
 > 针对无变更文件的类别（如空目录或没有匹配的文件后缀），脚本会自动过滤，不会将其写入最终的 txt 中。
+>
+> [!IMPORTANT]
+> `table/` 目录按**递归**方式扫描（`get_files_recursive`）：升级包中 table 实际常是嵌套结构，如 `table/04.upd_table/run/upd_table_index_T202608344_xxx.sql`、`table/03.build_table/run/build_table_xxx.sql`，仅扫顶层会漏掉脚本导致整个 table 段缺失。递归收集时忽略 `.DS_Store` 等隐藏文件，输出为相对路径（如 `04.upd_table/run/upd_table_index_xxx.sql`）。该相对路径列表同时用于备注（升级备注）按 Task 编号匹配。
 
 同时，终端 stdout 会打印出生成的完整内容。代理可以直接读取并展示给用户。
 

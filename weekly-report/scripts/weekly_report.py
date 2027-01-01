@@ -15,17 +15,15 @@ from typing import Any, Dict, List, Optional, Set
 
 INCLUDE_DIRS = [
     "/Volumes/Macintosh HD_Data/obsidian/100_Projects/需求分析",
-    "/Volumes/Macintosh HD_Data/obsidian/100_Projects/需求管理",
+    "/Volumes/Macintosh HD_Data/obsidian/100_Projects/代码逆向",
     "/Volumes/Macintosh HD_Data/obsidian/100_Projects/设计文档",
+    "/Volumes/Macintosh HD_Data/obsidian/100_Projects/交易推演",
     "/Volumes/Macintosh HD_Data/obsidian/100_Projects/进度跟踪",
-    "/Volumes/Macintosh HD_Data/obsidian/100_Projects/邮件管理",
+    "/Volumes/Macintosh HD_Data/obsidian/200_Knowledge",
     "/Volumes/Macintosh HD_Data/obsidian/300_Resources/会议纪要",
-    "/Volumes/Macintosh HD_Data/obsidian/300_Resources/邮件管理",
-    "/Volumes/Macintosh HD_Data/obsidian/300_Resources/电话纪要",
 ]
 
 EXCLUDE_DIRS: List[str] = [
-    "/Volumes/Macintosh HD_Data/obsidian/100_Projects/设计文档/个微交易引擎细则/images",
     "/Volumes/Macintosh HD_Data/obsidian/300_Resources/复盘总结",
 ]
 

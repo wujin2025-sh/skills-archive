@@ -51,7 +51,7 @@ CURRENT_USER = "吴进"  # 共同受理人判定用（技能固定：吴进-1253
 
 def find_latest_md(demand_id):
     """扫描需求分析目录下同编号 MD，按 Front Matter updated / 文件名日期取最新。"""
-    hits = sorted(glob.glob(os.path.join(DEMAND_DIR, f"*{demand_id}*.md")))
+    hits = sorted(glob.glob(os.path.join(DEMAND_DIR, "**", f"*{demand_id}*.md"), recursive=True))
     if not hits:
         return None
 

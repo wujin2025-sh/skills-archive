@@ -72,6 +72,10 @@ def do_submit(url, headers, prep, args):
     v = (prep.get("submit_args") or {}).get("values")
     base = dict(args)
     if isinstance(v, dict):
+        # 2026-12-28 R2612240467 P0：顶层平铺字段也须以服务端规范化 values 键集为准，
+        # 剔除 args 中被服务端丢弃的字段（如灰度=0 时不传的 grayUpgradeRemarks），
+        # 否则提交参数与 prepare 确认值不一致，触发 Confirmed values changed
+        base = {k: val for k, val in args.items() if k in v or k == "demandId"}
         base = {**base, **v}
         base["values"] = v  # 嵌套 values 以服务端规范化全集为准
     if "demandId" not in base:

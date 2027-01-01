@@ -47,8 +47,9 @@ disable: false
     - 当账户维保比 $< 110\%$ 触发系统强制平仓时，豁免常规「持仓市值 $\le$ 融冻占用则拦截卖出」的管控；强平所得资金全额回流融券受限资金池扣减占用，不得挪用于清偿其他负债，避免逻辑死锁。
 12. **成交回报二次校验 (滑点风险防范)**：
     - 在行情剧烈波动场景中，包含「委托价预推演」与「成交价实际推演」二次校验对比，防止出现“委托时合规放行、成交后跌价导致资金漏项”的漏洞。
-13. **生产系统代码图谱 (graph.db) 事实优先法则**：
-    - 当推演公式存在争议或需校验现行系统实际表现时，以集中交易系统生产源码图谱数据库（`/Volumes/Macintosh HD_Data/Project/jzjy/spbsrc/.code-review-graph/graph.db`）及 C++/C/SQL 实际实现作为**第一权威事实依据**。
+13. **常青主页 + 代码图谱双源核验法则**：
+    - 推演前优先读取 `/Volumes/Macintosh HD_Data/obsidian/200_Knowledge/` 对应 `ba-*.md` 业务主页（如 `ba-融资融券-担保品与保证金`、`ba-股票质押-履约管理`）复用已实证的权威算式与边界；
+    - 当推演公式存在争议或需校验现行系统实际表现时，以集中交易系统生产源码图谱数据库（`/Volumes/Macintosh HD_Data/Project/jzjy/spbsrc/.code-review-graph/graph.db`）及 `100_Projects/代码逆向/` 🟢 fresh 逆向稿的 C++/C/SQL 实际实现作为**第一权威事实依据**。
 14. **代码图谱 DB 自动比对与核验法则 (Auto Graph Code Verification)**：
     - 任何交易推演在构建推演矩阵与 Multi-Case 对比前，必须优先调用本技能内置的图谱核验工具：
       `python3 /Users/wujin/.workbuddy/skills/trade-deduction/scripts/verify_graph_deduction.py --query "<关键词>" [--snippet]`

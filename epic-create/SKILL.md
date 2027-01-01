@@ -16,6 +16,7 @@ disable: false
 3. **要素继承对齐**：参考 `PG202204-0269` 史诗（大新一代需求史诗集合、`CX-两融` 标签、`融资融券部` 等），确保史诗归类规范。
 4. **计划周期自动化**：起始时间设为当日 (`YYYY-MM-DD`)，结束时间设为 2 个月后 (`YYYY-MM-DD`)。
 5. **全自动关联**：史诗创建成功后，自动调用双层后端接口将需求列表即时绑定至该史诗。
+6. **浏览器缓存兼容（2026-12-31）**：`create_epic.py` 在 Playwright 期望的 `chromium_headless_shell` 版本缺失时，自动回退 `~/Library/Caches/ms-playwright/` 下已安装的最新 headless shell（亦可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定）。
 
 ## ⚡ 主动提示创建史诗（2026-12-16 用户固化，强制行为）
 

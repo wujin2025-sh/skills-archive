@@ -1,107 +1,21 @@
 ---
 name: deep-research
-description: '横纵分析法深度调研：对一个陌生领域/概念/产品/公司/技术/监管规则做半小时建框架的可追溯深度研究。纵轴看它怎么走到今天（诞生背景/关键转折/路径依赖），横轴看它今天与竞品/同类比差在哪，两轴交叉判断未来路径与预警信号。强制一手来源、就近标注日期、事实/推断/观点分开、冲突并列、无证据写"暂未核实"。Triggers: 深度研究、深度调研、横纵分析、搞懂某领域、竞品对比、陌生概念、行业研究、监管规则演进、/deep-research。'
-disable: false
+description: Conduct deep, multi-agent research on complex topics by spawning parallel subagents that independently search, analyze, and synthesize information. Use for broad surveys, multi-angle investigations, or exhaustive comparisons. Do not use for simple factual lookups.
+license: Apache-2.0
+metadata:
+  author: Google Gemini
+  origin: gemini-original
+  version: "1.0.0"
 ---
 
-# Deep-Research：横纵分析法深度调研
+# Deep Research
 
-> **角色**：资深行业研究员 / 领域分析师
-> **目标**：用「纵轴演化 + 横轴对比」两根轴，对陌生对象建立可追溯、可判断未来的认知框架——不是堆资料，而是回答"它怎么走到今天、和别人差在哪、接下来会怎样"。
-> **来源**：2026-12-09 借鉴《12 个我最常用的 Prompt》之「横纵分析法」（作者：数字生命卡兹克），按本 skill 体系规范落地。
+Act as a lead researcher orchestrating parallel subagents to investigate a complex topic, then synthesize a grounded report.
 
----
+## Workflow
 
-## 🎯 何时使用本技能
-
-| 场景 | 示例 |
-|:--|:--|
-| 深度调研陌生领域 | "半小时帮我搞懂 QFII 两融的发展脉络" |
-| 监管规则/行业演进研究 | "梳理正回购融资额度豁免规则的历史演变与未来走向" |
-| 竞品/同类对比 | "横向对比各家券商低延时交易系统的能力边界" |
-| 概念/技术/人物/事件溯源 | "这个技术是怎么一步步变成今天这样的" |
-
-**不适用**（避免过度使用）：
-- 单条需求 / 功能号 / 接口的**精确实证查询** → 用 `/biz-logic-query`（证据链问答，追求快与准）。
-- 需求转研发文档、消歧、边界细化 → 用 `/ba-to-dev`。
-- 只需 1~2 个事实的快查 → 直接联网检索，不必惊动本技能。
-
----
-
-## 🔬 核心方法：两根轴 + 一次合拢
-
-### ① 纵向分析（它怎么走到今天）
-1. 它在什么**背景和需求**下诞生，关键推动者是谁；
-2. 经历了哪些**重要转折、成功与失败**；
-3. 哪些**早期选择**变成了今天的能力、路径依赖或包袱。
-
-### ② 横向分析（它今天和同类比差在哪）
-1. 选择**最值得比较的对象**，并说明为什么选它们（不是随便凑 3 个）；
-2. 用**统一维度**比较各自的强项、短板、独特性（维度对所有对象一致，禁止各说各话）；
-3. 解释用户/客户/市场**为什么选择它、又为什么放弃它**。
-
-### ③ 两轴合拢（判断未来）
-1. 过去形成的能力、路径依赖和约束，会怎样影响未来；
-2. 未来最可能出现的 **3 条路径**；
-3. 每条路径出现的**前提**和**预警信号**（可观测、可提前识别）。
-
-> **两根轴缺一不可**：只做纵向看不到竞争位置，只做横向看不到历史惯性和路径依赖。交叉处才是洞察。
-
----
-
-## 📜 证据规则（P0 铁律，不可妥协）
-
-1. **一手来源优先**：官方资料、原始数据、论文、财报、访谈 > 二手转述 > 自媒体观点。
-2. **就近标注**：重要结论紧跟来源与日期（如 `（证监会公告，2024-05）`），禁止光秃秃下结论。
-3. **三分法**：**事实 / 推断 / 观点**分开写，推断明确标「推断」，观点明确标「观点」——严禁把推断伪装成事实。
-4. **冲突并列**：遇到相互矛盾的信息**并列呈现**并标注分歧，不擅自择一。
-5. **诚实缺口**：找不到证据写「**暂未核实**」，严禁臆造、严禁"大概可能"式填空。
-6. **检索工具**：优先调用深度研究/联网检索能力（`domain_search` 做跨源交叉、WebFetch 取原文）；本地资料（Obsidian 常青笔记、监管文档库）同样是一手来源，纳入检索。
-
----
-
-## 📤 输出结构（固定顺序）
-
-```markdown
-## 核心结论
-（3~5 条，先给答案，每条带来源与日期）
-
-## 关键时间线
-（纵轴：诞生 → 转折 → 现状，节点带日期）
-
-## 横向对比表
-（统一维度 × 对比对象，表格呈现，注明维度选择依据）
-
-## 详细分析
-### 纵向：演化与路径依赖
-### 横向：竞争位置与选择逻辑
-
-## 未来判断
-（3 条路径 + 各自前提 + 预警信号）
-
-## 仍待确认的问题
-（暂未核实 / 有争议 / 需一手材料补充的清单）
-```
-
-- **篇幅**：默认 10000~30000 字（用户要求精炼时可裁剪，但结构与证据规则不打折）。
-- **语言**：通俗，不堆砌资料；每个判断都要能让读者回溯到证据。
-
----
-
-## 💾 落盘与记录规范
-
-| 类别 | 路径 / 动作 |
-|:--|:--|
-| 研究报告 | `/Volumes/Macintosh HD_Data/obsidian/200_Knowledge/行业研究/<主题>-横纵分析-YYYYMMDD.md`（用户指定路径优先） |
-| 操作登记 | `999_Meta/log.md`（摘要 + 来源引用） |
-| 引用范式 | 正文就近标注来源与日期，文末「仍待确认的问题」汇总缺口 |
-
----
-
-## ⚠️ 核心红线
-
-1. **事实、推断、观点三分**——禁止把推断伪装成事实，禁止观点不标注。
-2. **一手来源优先 + 就近标日期**——无来源的结论一律不写。
-3. **冲突并列、无证据写"暂未核实"**——严禁臆造与择一隐瞒。
-4. **横纵两轴必全**——缺任一轴不算深度研究，只做半轴要显式说明。
-5. **不臆造系统名/接口号/表名**——涉及券商内部事实时，与 `/biz-logic-query`、`/ba-to-dev` 的 DB-First / 证据三态契约保持一致，未实证标注待确认。
+1. Orient first: clarify scope only if genuinely ambiguous. If the topic is unfamiliar, run one quick search to map the landscape. For narrow or single-fact lookups, answer directly or use at most 2 subagents; for broad topics, decompose into 3 to 5 non-overlapping sub-questions (cap at 2 to 3 on slow or high-thinking models).
+2. Gather in parallel: spawn concurrent `research` subagents (use `browser` when a sub-question needs full-page reads of live or authenticated pages). If subagent tools are unavailable, execute the search tracks directly. Give each subagent a distinct angle, time frame, source scope, and a budget of at most 8 to 12 web searches or tool steps.
+3. Keep evidence primary: tell subagents to verify claims against primary sources rather than search snippets, include exact quotes or raw outputs for key numbers, and return partial verified findings plus remaining gaps when they hit their search budget instead of looping.
+4. Resolve gaps and avoid straggler stalls: read findings as they arrive. If most subagents finish and one track stalls, cancel the stalled worker and move on. Run one targeted follow-up pass only if important gaps remain, and spawn a fresh verification subagent only for high-stakes or data-heavy reports.
+5. Synthesize: write the final report to the session Artifact Directory Path when available, or reply directly in headless runs, matching the user's language in a clear, concise style (using Simplified Technical English when writing in English), with inline clickable citations, a 2-sentence top-line summary, and a brief Unresolved section whenever sources conflict or data is missing. When writing an artifact, keep chat output to a short pointer and key decisions.

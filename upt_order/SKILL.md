@@ -65,6 +65,7 @@ cd ~/.workbuddy/skills/upt_order/scripts && (python3.14 eoa_subversion_release.p
 | 3 | 变更系统 | 根据参数级联定位至系统 | 级联选择 |
 | 4 | 标题 | 按配置模板自动生成标题 | 自动生成 |
 | 5 | 升级时间 | 当周五开始-结束时间窗（信创/创新：17:00~20:00；其它：17:30~23:30） | 键盘清空输入 |
+| 5.5 | 维稳期/节假日必要性说明 | **[3.5] 条件必填**：升级日落在维稳期/节假日（如 2027-01-01 元旦）时，OA 自动将「是否在维稳期，节假日及节假日前一天执行」置为「是」并动态出现必填「重点保障/维稳期变更的必要性说明」，不填保存必失败。脚本在填完升级时间后自动检测并填写（默认文案：`常规版本升级，按既定版本发布计划于节假日窗口实施，升级内容已通过测试验证，无监管部门或核心机构特殊要求。`，可用 `SYSTEM_CONFIGS.*.holiday_note` 覆盖） | textarea |
 | 6 | 紧急度 | 非紧急 | 下拉 |
 | 7 | 是否补单 | 否 | Radio |
 | 8 | 变更事由 | 常规版本升级 | 文本 |
@@ -101,6 +102,14 @@ cd ~/.workbuddy/skills/upt_order/scripts && (python3.14 eoa_subversion_release.p
 
 **日志关键字**：`[13.5-check] 实施负责人当前标签`、`[owner] 选择 xxx`、`✅ 实施负责人正确` / `✅ 已纠正` / `❌ 纠正后仍不符`。
 
+## 🛠 弹窗未关闭自动修复 / 保存校验 / 会话兜底（2026-12-30 加固）
+
+- **新增弹窗「确定后未关闭」自动修复**：`fill_section_add_popup` 点击确定后弹窗未关闭时（多为必填下拉未提交，如 `主系统/灾备` 为空），自动重选 `主系统/灾备=主系统`、`cmdb变更部位=不适用` 并再次点击确定（最多 2 轮）；仍失败则打印 `[修复]` / `[WARNING]` 并返回 `False`。
+- **逐条重试**：`[18.55] 变更系统信息` 循环中若某条返回 `False`，按 Esc 后整行重试一次；仍失败打印 `❌ 第N条系统信息两次均未成功，请人工补充：变更文件=...`（本次 20261231 首轮曾因会话 403 导致第 3~7 条连续失败，重试后全部成功）。
+- **保存校验**：点击保存后读取表单校验错误（`.ant-form-explain`/标红输入框）与 toast；若 URL 已跳转 `login`（OA 单点互踢）或存在错误且无「保存成功」toast，则抛异常交由外层重试。
+- **会话互踢说明**：OA 单账号单会话，自动化运行期间若用户在别处登录 OA 会被踢下线（表现为接口 403、页面跳登录）。脚本外层重试 3 次可缓解；若频繁失败，请暂停使用 OA 数分钟后重跑。
+- **Chrome 启动加固**：移除写死的 `--remote-debugging-port=9222`（避免残留无头 Chrome 占用端口导致 `BrowserType.launch: Timeout 180000ms`）；如仍报启动超时，可 `pkill -f playwright_chromiumdev_profile` 清理残留。
+
 ## 🔐 密码加密配置
 
 为保障账户安全，密码推荐以加密格式存储：
@@ -132,6 +141,8 @@ cd ~/.workbuddy/skills/upt_order/scripts && (python3.14 eoa_subversion_release.p
 4. **失败兜底**：若自动提取失败（未找到版本文件夹等），回退到已有 `upt_content.txt` 或静态默认配置；解析 `upt_content.txt` 时做**模式一致性校验**，若 `jzjy` 模式读到参数中心（CSZX）内容（CMDB 含「交易参数管理后台」/「参数中心」）则忽略并回退静态默认配置，避免弹窗校验失败。
 
 > 实现：`eoa_subversion_release.py` 新增 `locate_project_root()` 与 `auto_extract_upt_content(mode, project_root)` 两个函数，在 `[18.55]` 变更系统信息步骤前调用。依赖 `~/.workbuddy/skills/spb-extract/scripts/upt_extract.py`。
+>
+> ⚠️ **table 段必须递归提取**：升级包中 `table/` 常为嵌套结构（如 `table/04.upd_table/run/upd_table_index_T202608344_xxx.sql`、`table/03.build_table/run/build_table_xxx.sql`），仅扫顶层会漏掉脚本导致整个 `table:` 段缺失（20261231 就因此少了一条 table 变更行）。`upt_extract.get_files_recursive()` 已改为递归收集（忽略 `.DS_Store` 等隐藏文件、相对路径排序），jzjy 生成的 table 段为：变更文件 `table目录下文件`、变更部位 `table 目录内脚本`、变更方式 `SQL脚本`、备注 `按目录序号执行`。
 
 ## 🗜 Artifactory 融合（自动下载编号最大的 JZJY 版本压缩包）
 

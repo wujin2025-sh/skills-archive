@@ -30,15 +30,23 @@ md_preflight.py —— 评审前四检（gtht-accept-review Step 3.5 自动化�
     · front matter 已有 plan_month + review_delivery_time 留痕时视为 acknowledged，
       只 ℹ️ 提示、不再计入告警（配 --sync-caliber / kjptai_prepare.py --sync-md 落痕）
 
+补纪要场景降级（2026-12-31 P2，R2612230036 实测驱动）：
+  add_requirement_review_minutes 仅新增会议纪要、不写 reviewDeliveryTime，无需对检4
+  做「一次定案」追问。故 run_checks 新增 minutes_only 参数（None=按 flow 状态自动推断，
+  「待拆分」即已评审→仅补纪要；--minutes-only/--full-review 可显式覆盖）：该场景下
+  检4 口径冲突降级为 ℹ️ 提示，不输出 reviewDeliveryTime A/B 两案、不计入告警。
+
 用法：
   # 独立运行（自查单份文档）
   python md_preflight.py --md <MD_PATH> --demandId R26xxxxxxx
   python md_preflight.py --md <MD_PATH> --demandId R26xxxxxxx --skip-diff   # 跳过检1（省 1 次 API）
   python md_preflight.py --md <MD_PATH> --demandId R26xxxxxxx --wishdate platform
   python md_preflight.py --md <MD_PATH> --demandId R26xxxxxxx --sync-caliber md  # 只留痕口径
+  python md_preflight.py --md <MD_PATH> --demandId R26xxxxxxx --minutes-only  # 强制补纪要场景
 
   # 由 query_flow.py --check-md 自动调用（复用同一 url/headers，不重复鉴权）
   query_flow.py --demandId R26xxxxxxx --parse --check-md <MD_PATH> [--wishdate md|platform]
+                [--minutes-only|--full-review]
 
 退出码：0=四检+纪要一致性执行完成（无论有无告警）；1=鉴权/网络/响应解析异常
 """
@@ -305,7 +313,8 @@ def _same_person(a, b):
 
 # 机制规则：(显示名, 补充说明触发词, 落地校验词, 校验粒度)
 #   system_block_if_param_maint = 补充说明承诺该机制时，凡「各系统改造功能」中涉及参数
-#   维护（查询/修改/设置/录入）的系统块，都必须体现落地词；避免「前台写了审核、后台漏写」。
+#   维护（查询/修改/设置/录入）的系统块，都必须体现落地词；显式声明「不涉及/不承担」的
+#   系统块豁免（且不算已落地），避免「前台写了审核、后台漏写」与「否定被当肯定」双向失真。
 MECHANISM_RULES = (
     ("审核通过才生效",
      ("审核通过", "审核生效", "审核后生效", "审核功能", "增加审核"),
@@ -323,6 +332,24 @@ RE_PARAM_MAINT = re.compile(r"参数|额度|阈值|菜单")
 RE_MAINT_VERB = re.compile(r"查询|修改|设置|维护|录入|提交")
 # 只读/停用语义排除：这类改造不写生效参数，不应要求「审核」字样
 RE_PARAM_READONLY = re.compile(r"只读|停用|关闭|移交|迁出|不再作为.*入口|不再提供修改提交|仅查看")
+# 显式否定机制归属（如「后台不涉及审核」）：既不算落地，也不报缺漏
+RE_NEGATED_MECHANISM = r"(?:不涉及|不承担|不参与|无需|不做|不含|无)[^，。；、\n]{0,6}"
+
+
+# 「审核」承担侧动作：消费侧表述（「接收审核通过生效的参数」）不算承担审核职责
+RE_AUDIT_OWNER = re.compile(
+    r"审核(?:操作|提交|功能|控制|入口|流程|人|通过后才生效|通过后参数生效|通过才生效|不通过不生效)"
+    r"|增加审核|新增审核|提供审核|开展审核|执行审核|统一审核")
+RE_OWNER_PATTERNS = {"审核": RE_AUDIT_OWNER}
+
+
+def _strip_negated_mechanism(text, token):
+    return re.sub(RE_NEGATED_MECHANISM + re.escape(token), "", text)
+
+
+def _mechanism_landed(text, token):
+    pat = RE_OWNER_PATTERNS.get(token)
+    return bool(pat.search(text) if pat else token in text)
 
 
 def extract_minutes_items(md_text):
@@ -388,17 +415,27 @@ def check_minutes_consistency(md_text):
                 issues.append("补充说明承诺「%s」，但「3. 各系统改造功能」与「9. 业务关注点」"
                               "均未体现 %s" % (name, "/".join(tokens)))
         elif scope == "system_block_if_param_maint":
+            landed = False
             for sys_name, body in blocks:
-                # 块级已体现该机制即视为覆盖（同一系统可能分多条 ①②③ 描述）
-                if any(t in body for t in tokens):
+                clean = body
+                for token in tokens:
+                    clean = _strip_negated_mechanism(clean, token)
+                # 块级肯定体现该机制即视为覆盖（同一系统可能分多条 ①②③ 描述）
+                if any(_mechanism_landed(clean, t) for t in tokens):
+                    landed = True
                     continue
                 for ln in body.splitlines():
                     if (RE_PARAM_MAINT.search(ln) and RE_MAINT_VERB.search(ln)
-                            and not RE_PARAM_READONLY.search(ln)):
+                            and not RE_PARAM_READONLY.search(ln)
+                            and not any(re.search(RE_NEGATED_MECHANISM + re.escape(t), ln)
+                                        for t in tokens)):
                         issues.append("补充说明承诺「%s」，但第 3 项「%s」涉及参数维护却未写 %s"
-                                      "（须补齐审核控制表述，避免绕过审核生效）"
+                                      "（须补齐落地表述或显式声明不涉及，避免绕过审核生效）"
                                       % (name, sys_name, "/".join(tokens)))
                         break   # 同一系统块只报一次，避免条目多条时刷屏
+            if blocks and not landed:
+                issues.append("补充说明承诺「%s」，但第 3 项无任何系统承担该机制（勿把「不涉及」当落地）"
+                              % name)
 
     # 5b：「2. 改造范围」列出的系统，须在「3. 各系统改造功能」有对应块
     scope_line = items.get(2, "")
@@ -421,12 +458,16 @@ def check_minutes_consistency(md_text):
 
 
 def run_checks(md_path, demand_id, url=None, headers=None, skip_diff=False,
-               flow_data=None, quiet=False, wishdate_pref="md"):
+               flow_data=None, quiet=False, wishdate_pref="md", minutes_only=None):
     """执行四检并打印报告。返回结果字典（供上层判断/测试）。
 
     flow_data：可直接传入已解析的 flow 数据（query_flow.py 已查过，避免重复请求）
     wishdate_pref：检4 口径偏好 md|platform（2026-12-15 P1；纪要口径=md 为默认，
                    因为评审纪要才是评审会上确认过的对客档期）
+    minutes_only：是否「仅新增会议纪要」场景（2026-12-31 P2）：
+                  None=按 flow 状态自动推断（「待拆分」=已评审→仅补纪要）；
+                  True/False=由 --minutes-only / --full-review 显式覆盖。
+                  为真时检4 冲突降级 ℹ️ 提示，不输出 A/B 两案、不计入告警。
     """
     md_path = str(md_path)
     md_text = Path(md_path).read_text(encoding="utf-8")
@@ -509,6 +550,16 @@ def run_checks(md_path, demand_id, url=None, headers=None, skip_diff=False,
         demand = fd.get("demand") or fd.get("requirement") or {}
         if isinstance(demand, list) and demand:
             demand = demand[0] if isinstance(demand[0], dict) else {}
+
+    # 是否「仅新增会议纪要」场景（2026-12-31 P2）：None 时按 flow 状态自动推断
+    # 「待拆分」=已完成评审，幂等规则只允许 add_requirement_review_minutes（不写交付时间）
+    if minutes_only is None:
+        flow_obj = fd.get("flow") if isinstance(fd, dict) else None
+        state = ((demand.get("boardName") if isinstance(demand, dict) else None)
+                 or (flow_obj.get("statusName") if isinstance(flow_obj, dict) else None)
+                 or (fd.get("flowName") if isinstance(fd, dict) else None)) if fd else None
+        minutes_only = (state == "待拆分")
+    result["minutesOnly"] = bool(minutes_only)
 
     # ---------- 检 2：时间漂移（参考） ----------
     platform_ut = demand.get("updateTime") if isinstance(demand, dict) else None
@@ -597,6 +648,15 @@ def run_checks(md_path, demand_id, url=None, headers=None, skip_diff=False,
             say("  检4 上线日期 : ℹ️ 平台 wishDate=%s 与纪要 %s 不同，但 front matter "
                 "已留痕口径（plan_month）→ 按已确认口径 %s 继续，不重复告警"
                 % (wish, cal["month"], cal["chosen"]))
+        elif minutes_only:
+            result["checks"]["plan_date"] = {"status": "info", "wishDate": wish,
+                                            "minutes": cal["month"],
+                                            "caliber": cal["caliber"],
+                                            "reviewDeliveryTime": cal["chosen"],
+                                            "reason": "仅新增会议纪要，不写交付时间字段"}
+            say("  检4 上线日期 : ℹ️ 平台 wishDate=%s / 纪要=%s 口径不同，但本次仅新增会议纪要"
+                "（不写 reviewDeliveryTime）→ 仅提示、不阻断，无需 --wishdate 定案"
+                % (wish, cal["month"]))
         else:
             result["checks"]["plan_date"] = {"status": "mismatch", "wishDate": wish,
                                             "minutes": cal["month"],
@@ -643,10 +703,11 @@ def run_checks(md_path, demand_id, url=None, headers=None, skip_diff=False,
         say("  —— 四检+纪要一致性命中 %d 项告警：%s ——"
             % (len(result["warnings"]), "、".join(result["warnings"])))
         say("  ⇒ 存在告警时：内容漂移请先 /ba-to-dev --force 或手工补齐一/二章；"
-            "上线日期口径按检4 结论（必要时带 --wishdate 定案）；"
-            "纪要要素不一致请先补正评审纪要从属系统/机制描述；其余按提示同步 front matter 后继续")
+            + ("" if minutes_only else "上线日期口径按检4 结论（必要时带 --wishdate 定案）；")
+            + "纪要要素不一致请先补正评审纪要从属系统/机制描述；其余按提示同步 front matter 后继续")
     else:
-        say("  —— 四检+纪要一致性全部通过，可按当前 MD 评审 ——")
+        say("  —— 四检+纪要一致性全部通过，可按当前 MD %s ——"
+            % ("补纪要" if minutes_only else "评审"))
     return result
 
 
@@ -731,6 +792,12 @@ def main():
                          "传 '-' 表示清空。默认不启用，保持四检只读语义")
     ap.add_argument("--wishdate", choices=("md", "platform"), default="md",
                     help="检4 口径偏好：md=按纪要预计上线日期（默认）/ platform=按平台 wishDate")
+    mg = ap.add_mutually_exclusive_group()
+    mg.add_argument("--minutes-only", dest="minutes_only", action="store_true",
+                    help="强制按「仅新增会议纪要」场景：检4 冲突降级 ℹ️ 提示、不给 A/B 两案")
+    mg.add_argument("--full-review", dest="minutes_only", action="store_false",
+                    help="强制按「完成评审」场景：检4 冲突继续输出 A/B 两案并计入告警")
+    ap.set_defaults(minutes_only=None)
     ap.add_argument("--sync-caliber", dest="sync_caliber", choices=("md", "platform"),
                     default=None,
                     help="落库后同步模式：把采用口径（plan_month + review_delivery_time）写回 "
@@ -773,7 +840,7 @@ def main():
         sys.exit(0)
     try:
         res = run_checks(a.md, a.demandId, skip_diff=a.skip_diff, quiet=a.as_json,
-                         wishdate_pref=a.wishdate)
+                         wishdate_pref=a.wishdate, minutes_only=a.minutes_only)
     except Exception as e:
         print("== ERROR: %s" % str(e)[:500], file=sys.stderr)
         sys.exit(1)

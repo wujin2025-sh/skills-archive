@@ -60,34 +60,17 @@ codebase-memory-mcp cli search_graph --project <CBM项目名> --query <关键词
 codebase-memory-mcp cli get_code_snippet --project <CBM项目名> --qualified-name <完整QN> --include-neighbors
 ```
 
-### 第三优先级：图谱 0 命中兜底（funcid_index + `graph_fast.py gbk-grep`）
-当图谱 0 命中（数字功能号、中文报错文案、XML/SQL 配置常量）或 `coverage` 报 `parse_partial` 时，按序回退 `interface_query.py` L1.5 与 `graph_fast.py gbk-grep`。
-旧版 sqlite3 兜底（若存在 `.code-review-graph/graph.db`）：
-```bash
-sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/graph.db" \
-  "SELECT file_path, name, kind FROM nodes WHERE file_path LIKE '%关键词%' LIMIT 30;"
-```
-* **铁律**：文件级检索必须用 `WHERE file_path LIKE '%文件名%'`，`name` 列仅存函数与类名；
-* **GRC / cszx 图谱库**：CBM 图谱统一存于 `~/.cache/codebase-memory-mcp/`（GRC=`Volumes-Macintosh-HD_Data-Project-grc.db`，cszx=`jygl_sys_cszx.db`，与 jzjy/dys/jzqs 同机制），项目目录 `.code-review-graph/graph.db` 不存在。
+### 第三优先级：图谱 0 命中兜底（funcid_index → `graph_fast.py gbk-grep` → shell grep）
+当图谱 0 命中（数字功能号、中文报错文案、XML/SQL 配置常量）或 `coverage` 报 `parse_partial` 时，按序回退：
+1. `interface_query.py` L1.5 / `.funcid_index.db` 功能号反查（见 §7）；
+2. **`python3 $G gbk-grep "<词>" --project <域> [--subpath lbmdll/]`**（自动跳过 `.svn`、GBK/UTF-8 安全解码，定向子目录秒级返回）；
+3. 仍未命中才用 shell grep，**必带两参数**：`grep -rln --exclude-dir=.svn --include=*.cpp --include=*.h --include=*.sql --include=*.xml "KEYWORD" <定向子目录>`。
 
-### 第三优先级：定向 grep 兜底 (带熔断)
-* **🚨 首选内置 grep 工具（ripgrep），不要用 shell `grep -r` 全仓（2026-12-07 实测）**：
-
-  | 方式 | jzjy 全仓搜 `sellmatchqty` | dys 全仓搜 `qty_traded` | 备注 |
-  | :--- | :-: | :-: | :--- |
-  | shell `grep -rl --exclude-dir=.svn` | **48.7s** | **24.1s** | 无 `--exclude-dir` 时命中首屏全是 `.svn/pristine/*.svn-base` 副本，更慢且需人工剔重 |
-  | 内置 `grep` 工具（ripgrep） | **<1s** | **<1s** | 自动跳过 `.svn`/`.git` 隐藏目录，`include` 限定类型，直接返回 `文件:行号:内容` 可直接引用 |
-
-  **结论：源码检索一律先调内置 `grep` 工具（`pattern` + `path` + `include`），命中不足再考虑 shell grep 兜底**；≈50× 提速，且免了「副本行号误写进文档」的返工风险。
-* **定向优先于全仓**：已知域时优先 `spbsrc/server/proc`、`lbmdll`、`gw_impl/agw/code` 等子目录，秒级返回。
-* 限定单词边界：`grep -E "(^|[^A-Za-z0-9_])KEYWORD([^A-Za-z0-9_]|$)"`
-* 编码感知：GBK 源码中文需转码，英文符号直接搜；
-* **5秒超时熔断**：超过 5s 未返回即降级为「未定位到精确代码，待研发确认」，严禁阻塞产出。
-* **🚨 必带两参数（2026-12-07 R2612040089 实测教训）**：全仓 grep **必须**加 `--exclude-dir=.svn` 与 `--include` 限定类型，否则：
-  - 不加 `--exclude-dir=.svn` → jzjy 3.5G 仓库命中**首屏全是 `.svn/pristine/*.svn-base` 二进制副本**（同一份 SQL 在 pristine 里被命中 8 次、真源只 1 次），既要人工剔重、又把耗时从秒级拉到分钟级（本轮因此两次被迫转后台、白等 2 轮）；
-  - 不加 `--include=*.cpp --include=*.h --include=*.sql --include=*.xml` → 扫进 `.db`/`.zip`/二进制，同样拖慢且无价值。
-  - 标准写法：`grep -rln --exclude-dir=.svn --include=*.cpp --include=*.h --include=*.sql "KEYWORD" <仓库路径>`
-  - 命中后**优先看 `spbsrc/` 真源**、忽略 `spbsrc_uat/`（UAT 副本）与 `.svn/pristine/`（版本库副本），避免把副本行号写进文档。
+* **❓ 为何不用「内置 grep / ripgrep」**（2026-12-27 清理）：本机未装 `rg`，Antigravity 也无内置 grep 工具，旧条款不可执行，已由 `gbk-grep` 替代。
+* **全仓 shell grep 是已知慢路径**（R2612040089 实测 jzjy 48.7s / dys 24.1s；不加 `--exclude-dir=.svn` 时首屏全是 `.svn/pristine` 副本）：一律先定向子目录（`spbsrc/server/proc`、`lbmdll`、`gw_impl/agw/code`）。
+* 命中后**优先看 `spbsrc/` 真源**，忽略 `spbsrc_uat/`（UAT 副本）与 `.svn/pristine/`，避免把副本行号写进文档。
+* **熔断**：同一改造点兜底至多 2~3 轮，仍未定位写「图谱检索未定位到精确代码」+ 已试检索词，严禁阻塞产出。
+* **图谱库位置**：统一在 `~/.cache/codebase-memory-mcp/*.db`（`graph_fast.py` 直读），项目目录 `.code-review-graph/graph.db` 不存在（2026-10-20 实测），旧 sqlite3 直连写法已删除。
 
 
 
@@ -115,7 +98,7 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
 | ③ 字典含义 | 代码用 `paramkinds` 编码判断 | `dictvalue(dictitem='Z000409')` 查中文名 | 业务语言描述参数 |
 | ④ 影响分析 | 代码 `WHERE paramkinds IN (...)` | `GROUP BY paramkinds` 统计分布 | 评估批量改动波及范围 |
 
-> **完整查询模板、系统-数据库映射、cszx 参数表速查**详见 [`references/db_lookup.md`](file:///Users/wujin/.chat/skills/ba-to-dev/references/db_lookup.md)。
+> **完整查询模板、系统-数据库映射、cszx 参数表速查**详见 [`references/db_lookup.md`](file:///Users/wujin/.workbuddy/skills/ba-to-dev/references/db_lookup.md)。
 > ⚠️ 数据库表名/字段名仅置于第三章技术实现，严禁暴露在评审纪要（第 3 项必须业务语言）。
 
 ---
@@ -187,36 +170,27 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
    ```
    场景：需求已给出功能号 / 业务动作可反查功能名（如「担保物转出」→121315/420415）。
 
-2. **源码定向 grep（功能号维度）**：图谱符号检索不到的整数常量/注释/XML 属性，源码 grep 必然命中
+2. **源码定向检索（功能号维度）**：图谱符号检索不到的整数常量/注释/XML 属性，源码检索必然命中
    ```bash
-   grep -rn --include=*.cpp --include=*.h --include=*.xml --include=*.sql "121315" "/Volumes/Macintosh HD_Data/Project/jzjy/spbsrc/lbmdll"
+   python3 ~/.workbuddy/skills/_shared/graph_fast.py gbk-grep "121315" --project jzjy --subpath lbmdll/
    # 优先核对 KCBPSPD.xml（功能号↔模块）、sysfunc_init.sql（注册名）、BusTag.h 注释行、错误码 -121315●●●
    ```
 
-3. **CBM 换词/符号检索**：符号存在时用代码符号检索（类名/函数名/文件名），不用业务中文词
+3. **换词/符号检索**：符号存在时用代码符号检索（类名/函数名/文件名），不用业务中文词
    ```bash
-   codebase-memory-mcp cli search_graph --project Volumes-Macintosh-HD_Data-Project-jzjy-spbsrc --query CROrderGuaranty --limit 20 2>&1 | grep -v "level=info"
+   python3 ~/.workbuddy/skills/_shared/graph_fast.py search CROrderGuaranty --project jzjy
    ```
 
-4. **sqlite 直连（file_path LIKE）**：文件级定位
-   ```bash
-   sqlite3 "/Volumes/Macintosh HD_Data/Project/jzjy/.code-review-graph/graph.db" \
-     "SELECT file_path, name FROM nodes WHERE file_path LIKE '%unicounterStk%' LIMIT 30;"
-   ```
-   > ⚠️ 图谱数据实际在 `~/.cache/codebase-memory-mcp/*.db`，项目目录 `.code-review-graph/graph.db` 不存在（2026-10-20 实测）；两处路径均可尝试。
+4. **文件级定位与覆盖缺口**：`graph_fast.py search <文件名片段> --path-filter <子目录>`；疑似未索引时 `graph_fast.py coverage <域> <文件路径>`，报 `parse_partial` 则对该文件回到第 2 步源码检索。
 
-### trace_path 爆炸半径/影响范围扫描（P0#25，2026-11-13 新增）
-溯源定位到核心改造函数后，用 `trace_path` 评估「改这个点影响谁」。`--help` 已核实的真实参数：
+### 爆炸半径/影响范围扫描（P0#25）
+溯源定位到核心改造函数后，评估「改这个点影响谁」：
 ```bash
-# direction: inbound=向上游「谁调用我」(改动入口影响面) / outbound=向下游「我调用谁」(改动数据流出口)
-# depth=扫描深度，--risk-labels 加跳数风险分级(CRITICAL/HIGH/MEDIUM/LOW)，--format tree/json
-~/.local/bin/codebase-memory-mcp cli trace_path --project <CBM项目名> \
-  --function-name <核心函数> --direction inbound --depth 3 --risk-labels --limit 20 --format tree
-~/.local/bin/codebase-memory-mcp cli trace_path --project <CBM项目名> \
-  --function-name <核心函数> --direction outbound --depth 2 --limit 20 --format tree
+# inbound=谁调用我（入口影响面）/ outbound=我调用谁（数据流出口）；graph_fast 深度上限 2，可传完整 qualified_name 消歧
+python3 ~/.workbuddy/skills/_shared/graph_fast.py trace <核心函数或QN> --project <域> --direction inbound --depth 2 --limit 20
+python3 ~/.workbuddy/skills/_shared/graph_fast.py trace <核心函数或QN> --project <域> --direction outbound --depth 2 --limit 20
 ```
-
-> ⚠️ **CLI 局限（2026-11-13 实测）**：`trace_path` CLI 的 `--function-name` 同名函数会返回 `ambiguous` 歧义（如 DealCredit.cpp 与 lbm_book_zy/DealCredit.cpp 各有一个 `RepayContractDebets`），需用 `search_graph` 先定位唯一符号再 trace；CLI 不接受 qualified_name/JSON 精确消歧（RC=1），**批量/精准影响范围扫描建议走 MCP 常驻服务器（原生 JSON-RPC 可传完整符号）**。
+需 depth≥3 或 `--risk-labels` 风险分级时才回退 `~/.local/bin/codebase-memory-mcp cli trace_path --project <CBM注册名> --function-name <函数> --direction inbound --depth 3 --risk-labels`（注意：CLI 同名函数会报 `ambiguous` 且不接受 qualified_name，需先 search 定位唯一符号）。
 
 要点：每涉及系统的核心改造函数各扫一次（函数 1 ↔ 扫描 1，禁止反复深扫）；优先 `inbound` 看入口调用方广度，必要时补 `outbound`；结论写入第四章审计「影响范围分析」专项；熔断同 P0#25（至多 1~2 次/改造点）。
 
@@ -262,6 +236,8 @@ sqlite3 "/Volumes/Macintosh HD_Data/Project/{jzjy|dys|jzqs}/.code-review-graph/g
 | :--- | :--- | :--- | :--- | :--- |
 | 融券高流通市值兜底 | jzqs | `CalAmtBacktoFrz` / `CalAmtBack` | DealCredit.cpp | R2611050089 |
 | 日间高流通剩余市值 | jzqs | `m_dbExteffectamt` / `FBG3` | DealCredit.cpp | R2611050089 |
+| 高流通货基债基卖出保护（剩余市值/货基占用/融券卖出资金） | dys | `CreditOrderSaleTrade` / `HbjjSaleTrade` / `GetShareMktValByFundCurrencySecurityType` / `not_released` / `DoublePartitonSellEtfTradeInstruction` | credit_auction_security_trader.cpp:1125-1157,1419-1470；block_trade_security_trader.cpp:1963-1995；credit_auction_biz_grisk_manager.cpp:428-455；buy_secu_repay/src/repay_fund_manager.cpp:372-441 | R2612250053 |
+| 高流通卖出回冻结与科目转移 | jzqs | `DealJJMqhk` / `RqmcHbjjAmtTransfer` / `CalAmtBacktoFrz` / `F123103` / `F123104` | DealCredit.cpp:15837-15885 / 15888-15947 / 15951-16225 | R2612250053 |
 
 ### 两融-融资保证金比例（监管逆周期调节）
 

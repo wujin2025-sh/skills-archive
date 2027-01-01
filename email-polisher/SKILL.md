@@ -75,7 +75,7 @@ Body (正文)：
      ```
    提醒用户在聊天窗口中点击“Approve”授权运行该脚本。
 3. **默认同步保存 Markdown 邮件本地记录**：
-   - 在草稿保存成功后，**必须默认**将该邮件的内容以 Markdown 文件格式保存至归档目录：`/Volumes/Macintosh HD_Data/obsidian/100_Projects/邮件管理/` 下。
+   - 在草稿保存成功后，**必须默认**将该邮件的内容以 Markdown 文件格式保存至归档目录：`/Volumes/Macintosh HD_Data/obsidian/300_Resources/会议纪要/` 下。
    - 文件命名规范：`YYYYMMDD-邮件-主题.md`（例如：`20260731-邮件-关于集中交易系统技术方案对接沟通.md`）。
    - 文件内容结构：包含标准 YAML frontmatter 元数据（如 `date`, `subject`, `recipients`, `category: 邮件管理`, `status: 已存草稿`），并使用 Markdown 格式清晰记录邮件的主题、收件人、正文及附件说明。
 4. **脚本执行机制与配置**：

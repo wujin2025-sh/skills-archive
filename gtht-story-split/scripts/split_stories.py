@@ -65,16 +65,21 @@ def flow_status(demand_id):
 
 
 def skip_check(stories, item):
-    """幂等：flow 存量 Story 与待建项的 systemId 或 summary 精确匹配则跳过。"""
+    """幂等：逐系统比对。systemId 精确匹配即跳过；同名 Story 须同系统才跳过
+    （2026-12-31 R2612230036 修正：改造类 Story 名称=父需求名称，跨系统天然同名，
+     旧逻辑仅凭 summary 会把「顶点两融同名存量 Story」误判为「参数中心已拆」）。"""
     args = item["args"]
     sid = str(args.get("systemId") or "").lower()
     summ = str(args.get("summary") or item.get("summary") or "").strip()
+    label = str(item.get("label") or "").strip()
     for s in stories:
+        sno = s.get("storyCode") or s.get("storyNo")
         if sid and str(s.get("systemId") or "").lower() == sid:
-            return True, f"已存在同 systemId 的 Story（{s.get('storyNo') or s.get('summary')}）"
+            return True, f"已存在同 systemId 的 Story（{sno or s.get('summary')}）"
         sname = str(s.get("summary") or s.get("storyName") or "").strip()
-        if summ and sname == summ:
-            return True, f"已存在同名称 Story（{s.get('storyNo') or s.get('storyName')}）"
+        ssys = str(s.get("systemName") or "").strip()
+        if summ and sname == summ and (not sid or (label and (ssys == label or label in ssys or ssys in label))):
+            return True, f"已存在同系统同名称 Story（{sno or s.get('storyName')}）"
     return False, ""
 
 
@@ -158,7 +163,7 @@ def main():
     if results:
         r0 = results[0]
         print(f"\n  需求内容预览（首 80 字）：{r0.get('desc_preview') or '（无）'}…")
-        print(f"  需求内容总字数：{r0.get('desc_len') or 0} 字（两条 Story 逐字继承父需求原文）")
+        print(f"  需求内容总字数：{r0.get('desc_len') or 0} 字（{len(results)} 条 Story 逐字继承父需求原文）")
     # ③ 占位提示披露（脚本不自动剔除，需 Agent 传入前剔除；此处仅提示核对）
     print("  占位提示：脚本原样继承 args.description；若父需求含【填写…】模板段，"
           "须在传入前按规则 #7 剔除后再核对")
@@ -213,7 +218,7 @@ def main():
         _, after = flow_status(a.demandId)
         print(f"== 回查：当前 Story 总数 {len(after)}（应=存量 {len(existing)} + 本次 {len(results)}）")
         for s in after:
-            print(f"  - {s.get('storyNo')} | {s.get('summary')} | {s.get('systemName')}")
+            print(f"  - {s.get('storyCode') or s.get('storyNo')} | {s.get('summary')} | {s.get('systemName')}")
     print(f"总耗时 {time.time() - t0:.1f}s")
     sys.exit(0 if ok_all else 1)
 

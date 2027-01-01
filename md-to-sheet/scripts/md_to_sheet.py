@@ -390,9 +390,9 @@ def main():
     print(f"🔍 扫描目录: {args.md_dir} (过滤业务类型: {args.biz}) ...")
     if target_date:
         pattern = f"{target_date}*-*.md" if len(target_date) < 8 else f"{target_date}-*.md"
-        md_files = sorted(list(md_dir_path.glob(pattern)))
+        md_files = sorted(list(md_dir_path.rglob(pattern)))
     else:
-        md_files = sorted(list(md_dir_path.glob("*.md")))
+        md_files = sorted(list(md_dir_path.rglob("*.md")))
 
     
     # 提取有效需求 MD 文件

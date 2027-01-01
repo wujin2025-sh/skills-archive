@@ -19,6 +19,15 @@
     python3 extract_demand.py --req x.json --flow y.json R2610270069       # 指定缓存文件
 
 ⚠️ system（改造范围）与分析类章节属 BA 判断产物，脚本不臆测，置空并提示补全。
+
+退出码（2026-12-27 修订：原实现平台不可达仍输出「✓ 骨架已生成」并返回 0，
+--force 路径可能用空骨架覆盖本地一二章原文）:
+    0 = 成功（含平台描述正文，已写 source_hash）
+    1 = 用法错误          2 = 需求号非法 / 无本地缓存
+    3 = 平台可达但未返回需求描述正文 → 默认不写 --out；确认平台确实为空时加 --allow-empty
+    4 = 平台不可达 / MCP 异常 / 无任何需求数据 → 不写 --out
+    5 = --out 指向已有 BA 成品文档（含「三、技术实现」）→ 拒绝整篇覆盖；确需覆盖加 --overwrite
+                      （--force 正确做法：骨架输出到 /tmp，再只替换本地一二章）
 """
 import base64
 import hashlib
@@ -139,6 +148,48 @@ def split_display(s):
     return s.split("-")[0].replace("、", ", ").strip()
 
 
+# 业务标签词表单一事实源（与 ba-knowledge-detail 共用，2026-12-27 打通）：
+# 骨架阶段按需求标题保守推断「一级/二级」初值，供 ba-knowledge-detail diff_scan 按标签匹配需求文档。
+TAXONOMY_JSON = os.path.expanduser("~/.workbuddy/skills/ba-knowledge-detail/references/taxonomy.json")
+L1_ALIASES = {
+    "融资融券": ("融资融券", "两融"),
+    "股票质押": ("股票质押", "股质"),
+    "约定购回": ("约定购回",),
+    "股权激励": ("股权激励", "行权"),
+    "转融通": ("转融通", "转融券", "转融资", "证券出借"),
+}
+
+
+def load_taxonomy():
+    """读取 taxonomy.json → {一级: [二级...]}；缺失/损坏返回空（不推断，不报错）。"""
+    try:
+        with open(TAXONOMY_JSON, encoding="utf-8") as f:
+            tax = json.load(f).get("taxonomy") or {}
+        return {k: list(v) for k, v in tax.items() if isinstance(v, list)}
+    except (OSError, ValueError):
+        return {}
+
+
+def infer_taxonomy_tags(title, taxonomy=None):
+    """按标题保守推断白名单「一级/二级」标签：一级唯一命中且二级名唯一出现在标题中才返回，否则返回 []。
+    判不准宁缺毋滥——留给 ba-to-dev 钩子 B 由 BA 按 taxonomy.json 人工选定。"""
+    tax = taxonomy if taxonomy is not None else load_taxonomy()
+    if not title or not tax:
+        return []
+    l1s = [l1 for l1 in tax if any(a in title for a in L1_ALIASES.get(l1, (l1,)))]
+    if len(l1s) != 1:
+        return []
+    # 先剥掉一级名/别名再找二级名，防「融资融券交易所…」被误拆出「融券交易」；
+    # 但别名本身是二级名一部分时不剥（如「行权」⊂「行权融资」）
+    rest = title
+    l2_all = tax[l1s[0]]
+    for a in sorted(L1_ALIASES.get(l1s[0], (l1s[0],)), key=len, reverse=True):
+        if not any(a in l2 for l2 in l2_all):
+            rest = rest.replace(a, "|")
+    l2s = [l2 for l2 in l2_all if l2 in rest]
+    return [f"{l1s[0]}/{l2s[0]}"] if len(l2s) == 1 else []
+
+
 def compute_source_hash(chapters_md):
     """按 validate_ba_md.py R11 同口径计算一、二章正文 sha256。"""
     if not chapters_md:
@@ -168,6 +219,9 @@ def build_front_matter(detail, ndw, domain, system, req_id, source_hash=""):
         tags.append(domain)
     if demand_tag and demand_tag not in tags:
         tags.append(demand_tag)
+    for t in infer_taxonomy_tags(detail.get("summary", "") or ""):
+        if t not in tags:
+            tags.append(t)
     created = (detail.get("createTime") or "")[:10]
     lines = [
         "---",
@@ -303,6 +357,8 @@ def main():
     system = flag("--system", "")
     online = "--online" in args
     want_review = "--review" in args
+    allow_empty = "--allow-empty" in args
+    overwrite = "--overwrite" in args
     req_path = flag("--req", None) or flag("-r", None)
     flow_path = flag("--flow", None) or flag("-f", None)
 
@@ -338,16 +394,21 @@ def main():
             ):
                 if os.path.isdir(mod_dir) and mod_dir not in sys.path:
                     sys.path.insert(0, mod_dir)
-            import kjptai_mcp
-            client = kjptai_mcp.KjptaiClient()
-            r = kjptai_mcp.query_requirement_detail(client, req_id)
-            req_data = r.get("data") or {}
+            try:
+                import kjptai_mcp
+                client = kjptai_mcp.KjptaiClient()
+                r = kjptai_mcp.query_requirement_detail(client, req_id)
+                req_data = (r or {}).get("data") or {}
+            except Exception as e:
+                print(f"✗ 平台拉取失败（{req_id}）: {e}", file=sys.stderr)
+                print("  → 未写任何文件；严禁据此覆盖本地一二章，请恢复平台连通或让用户粘贴原文", file=sys.stderr)
+                return 4
             try:
                 flow_res = client.call("query_requirement_flow", {"demandId": req_id})
                 flow_data = kjptai_mcp.extract_text(flow_res)
             except Exception as e:
                 print(f"⚠ flow 拉取失败: {e}", file=sys.stderr)
-            print(f"⏱ MCP 在线拉取完成（{req_id}）", file=sys.stderr)
+            print(f"⏱ MCP 在线拉取结束（{req_id}，结果见下方校验）", file=sys.stderr)
         else:
             print(f"✗ 未找到 {req_id} 的本地缓存（{req_path or DEFAULT_CACHE}），请先缓存 req/flow JSON，或加 --online 在线拉取", file=sys.stderr)
             return 2
@@ -377,6 +438,16 @@ def main():
     doc_title = detail.get("summary") or req_id
 
     desc_html = extract_description(req_data, flow_data)
+
+    # 空数据护栏（2026-12-27）：平台无任何需求数据 → 4；有属性无描述正文 → 3（--allow-empty 放行）
+    if not desc_html and not detail:
+        print(f"✗ 未取得 {req_id} 的任何需求数据（平台不可达/鉴权失败/缓存为空），未写文件", file=sys.stderr)
+        return 4
+    if not desc_html and not allow_empty:
+        print(f"✗ {req_id} 平台未返回需求描述正文，未写文件（防空骨架覆盖本地一二章）；"
+              "如确认平台描述本就为空，加 --allow-empty 重跑", file=sys.stderr)
+        return 3
+
     ch_parts = []
     if desc_html:
         md = html_to_md(desc_html)
@@ -426,10 +497,23 @@ def main():
 
     content = "\n".join(body)
     if out:
+        # 整篇覆盖护栏（2026-12-27）：目标是已有 BA 成品文档时拒绝——骨架只有一二章，
+        # 直接覆盖会清掉三章及评审纪要；--force 应输出到 /tmp 后只替换本地一二章
+        if os.path.isfile(out) and not overwrite:
+            try:
+                existing = open(out, encoding="utf-8", errors="ignore").read()
+            except OSError:
+                existing = ""
+            if re.search(r"^#{1,6}\s*(\*\*)?三、技术实现", existing, re.M) or \
+                    re.search(r"^#{2,4}\s*(\*\*)?评审纪要(\*\*)?\s*$", existing, re.M):
+                print(f"✗ 拒绝覆盖已有 BA 文档: {out}（含三章/评审纪要）。"
+                      f"请输出到 /tmp 后只替换一二章；确需整篇覆盖加 --overwrite", file=sys.stderr)
+                return 5
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         with open(out, "w", encoding="utf-8") as f:
             f.write(content)
-        print(f"✓ 骨架已生成: {out}（{len(content)} 字符）")
+        tag = "（⚠ 平台描述为空，--allow-empty 放行）" if not desc_html else ""
+        print(f"✓ 骨架已生成: {out}（{len(content)} 字符）{tag}")
     else:
         print(content)
     return 0

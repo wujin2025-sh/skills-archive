@@ -1,6 +1,6 @@
 # 数据库参数交叉验证指南 (DB Lookup Reference)
 
-本文档为 `ba-to-dev` 技能的**数据库参数交叉验证**专项参考，与 [`graph_lookup.md`](file:///Users/wujin/.chat/skills/ba-to-dev/references/graph_lookup.md)（代码知识图谱）配套使用。
+本文档为 `ba-to-dev` 技能的**数据库参数交叉验证**专项参考，与 [`graph_lookup.md`](file:///Users/wujin/.workbuddy/skills/ba-to-dev/references/graph_lookup.md)（代码知识图谱）配套使用。
 
 **核心理念**：代码知识图谱回答「代码怎么写的」，数据库回答「数据/参数实际是什么」。两者结合，可在需求分析时交叉验证表结构、参数值、字典含义，大幅提升分析准确度，避免「代码引用某表/参数，但实际数据库结构或值已变化」的口径偏差。
 
@@ -29,7 +29,7 @@
 
 ## 2. 数据库查询方式（「数据库查询」SKILL 优先，dbx MCP 降级）
 
-**优先调用「数据库查询」SKILL（/db-schema-query）**，统一入口：`/Users/wujin/.chat/skills/数据库查询/scripts/dbq`（按 profile 自动选择脚本与 Python 环境）：
+**优先调用「数据库查询」SKILL（/db-schema-query）**，统一入口：`/Users/wujin/.workbuddy/skills/数据库查询/scripts/dbq`（按 profile 自动选择脚本与 Python 环境）：
 
 | profile | 系统 | 脚本 / 环境 | 数据库类型 | 可读库 |
 | :--- | :--- | :--- | :--- | :--- |

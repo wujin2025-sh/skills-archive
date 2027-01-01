@@ -270,6 +270,89 @@ def run_lint(vault: Path) -> int:
                             if expected_tag not in fm.get("_tags", []):
                                 errors.append(f"[TAG] {note_path.relative_to(root)} 缺少入库视图声明的标签: {expected_tag}")
 
+    # 5. 全库健康体检（2027-01-01 新增 5 项守门：断链/垃圾残留/无引用图/MEMORY超限/代码逆向鲜度）
+    skip_link_files = {"AGENTS.md", "claude.md", "999_Meta/log.md"}
+    all_md_files = []
+    md_stems = set()
+    asset_names = set()
+    asset_paths = set()
+    img_files = []
+    img_exts = {".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp"}
+
+    # 5.1 扫描全库文件与垃圾残留（.bak / tmp.md / 误建 Volumes/）
+    if (vault / "Volumes").exists():
+        warnings.append("[JUNK] 根目录存在误建目录: Volumes/")
+
+    for p in sorted(vault.rglob("*")):
+        if any(part.startswith(".") for part in p.relative_to(vault).parts):
+            continue
+        if not p.is_file():
+            continue
+        rel = str(p.relative_to(vault))
+        asset_names.add(p.name)
+        asset_paths.add(rel)
+        if ".bak" in p.name or p.name == "tmp.md":
+            warnings.append(f"[JUNK] 残留备份或临时文件: {rel}")
+        suf = p.suffix.lower()
+        if suf == ".md":
+            md_stems.add(p.stem)
+            all_md_files.append((rel, p))
+        elif suf in img_exts:
+            img_files.append(rel)
+
+    # 5.2 活跃笔记断链/断图 + 无引用图片
+    wikilink_re = re.compile(r"(!?)\[\[([^\[\]]+)\]\]")
+    mdimg_re = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
+    ref_assets = set()
+    for rel, p in all_md_files:
+        txt = p.read_text(encoding="utf-8", errors="replace")
+        for m in mdimg_re.findall(txt):
+            ref_assets.add(Path(m.split(" ")[0].strip("<>").strip()).name)
+        for _, raw in wikilink_re.findall(txt):
+            ref_assets.add(Path(raw.split("|")[0].split("#")[0].strip()).name)
+        if rel in skip_link_files or re.match(r"^999_Meta/log-\d{4}\.md$", rel):
+            continue
+        txt_nc = re.sub(r"```.*?```", "", txt, flags=re.S)
+        txt_nc = re.sub(r"`[^`\n]+`", "", txt_nc)
+        for is_embed, raw in wikilink_re.findall(txt_nc):
+            target = raw.split("|")[0].split("#")[0].strip()
+            if not target:
+                continue
+            t_stem = Path(target).stem if target.endswith(".md") else Path(target).name
+            if is_embed == "!":
+                ok = Path(target).name in asset_names or target in asset_paths or target in md_stems
+                if not ok:
+                    errors.append(f"[LINK] 断图 {rel}: ![[{raw}]]")
+            else:
+                ok = target in md_stems or t_stem in md_stems or Path(target).name in asset_names or target in asset_paths
+                if not ok:
+                    errors.append(f"[LINK] 断链 {rel}: [[{raw}]]")
+
+    for img_rel in img_files:
+        if Path(img_rel).name not in ref_assets:
+            warnings.append(f"[ASSET] 无引用图片: {img_rel}")
+
+    # 5.3 共享记忆 MEMORY.md 行数红线（≤200 行）
+    mem_path = Path.home() / ".chat/projects/Volumes-Macintosh HD_Data-obsidian/memory/MEMORY.md"
+    if mem_path.is_file():
+        mem_lines = len(mem_path.read_text(encoding="utf-8", errors="replace").splitlines())
+        if mem_lines > 200:
+            warnings.append(f"[MEMORY] 共享记忆 MEMORY.md 已达 {mem_lines} 行（超过 200 行截断红线），请归档至 changelog.md")
+
+    # 5.4 代码逆向 90 天鲜度检查
+    rev_dir = vault / "100_Projects" / "代码逆向"
+    if rev_dir.is_dir():
+        for n in sorted(rev_dir.glob("*.md")):
+            if n.name.endswith("_Index.md"):
+                continue
+            fm = read_front_matter(n)
+            vf = fm.get("verified", "").strip("'\"")
+            m_dt = re.search(r"(\d{4}-\d{2}-\d{2})", vf) if vf else None
+            if m_dt:
+                age = (date.today() - datetime.strptime(m_dt.group(1), "%Y-%m-%d").date()).days
+                if age > 90:
+                    warnings.append(f"[STALE] 代码逆向/{n.name}: verified ({m_dt.group(1)}) 已超过 {age} 天")
+
     print(f"LINT SUMMARY: {len(errors)} error(s), {len(warnings)} warning(s)")
     for e in errors:
         print(f"  ERROR: {e}")
@@ -295,7 +378,7 @@ def run_candidates(vault: Path) -> int:
     explicit_candidates = []
     req_by_tag = defaultdict(list)
 
-    for p in sorted(req_dir.glob("*.md")):
+    for p in sorted(req_dir.rglob("*.md")):  # 2026-12-27：递归含 2026Q2/2026Q3 等子目录（原仅顶层 43/171）
         if p.name.endswith("_Index.md"):
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")

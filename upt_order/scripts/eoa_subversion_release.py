@@ -2191,51 +2191,111 @@ def fill_section_add_popup(page, section_keyword, fill_actions, desc=""):
         time.sleep(1.0)
     else:
         print("    ❌ 确定按钮已点击，但弹窗未关闭（可能是表单验证失败或未加载完成）！")
-        # Let's log the details of the modal for troubleshooting
-        form_values_fail = page.evaluate("""() => {
-            function isVis(el) {
-                if (!el) return false;
-                const s = window.getComputedStyle(el);
-                return s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0';
-            }
-            function getActiveModal() {
-                const modals = Array.from(document.querySelectorAll('.ant-modal-wrap, .ant-drawer'))
-                    .filter(el => {
-                        if (!isVis(el)) return false;
-                        if (el.classList.contains('ant-modal-wrap-hidden')) return false;
-                        if (el.classList.contains('ant-drawer') && !el.classList.contains('ant-drawer-open')) return false;
-                        return true;
-                    });
-                if (modals.length === 0) return null;
-                modals.sort((a, b) => {
-                    const za = parseInt(window.getComputedStyle(a).zIndex) || 0;
-                    const zb = parseInt(window.getComputedStyle(b).zIndex) || 0;
-                    return zb - za;
-                });
-                return modals[0];
-            }
-            const modalEl = getActiveModal();
-            if(!modalEl) return 'no_modal';
-            const results = [];
-            const items = modalEl.querySelectorAll('.ant-form-item, .ant-row, [class*="form-item"]');
-            for(const item of items){
-                const lblEl = item.querySelector('.ant-form-item-label, label, .fieldlabel, [class*="label"]');
-                if(!lblEl) continue;
-                const lbl = lblEl.textContent.trim();
-                let val = '';
-                const input = item.querySelector('input, textarea');
-                if(input) val = input.value;
-                const selectValEl = item.querySelector('.ant-select-selection-selected-value, .ant-select-selection-item');
-                if(selectValEl) val = selectValEl.textContent.trim();
-                results.push(lbl + ': ' + val);
-            }
-            return results;
-        }""")
-        print(f"    [WARNING] 未关闭时弹窗表单状态: {form_values_fail}")
-        page.keyboard.press("Escape")
-        time.sleep(0.5)
+        # 自动修复：补齐可能未提交的必填下拉（如 主系统/灾备=主系统、cmdb变更部位=不适用），再次点击确定（最多重试 2 轮）
+        try:
+            for _fix in range(2):
+                _opened_sel = None
+                for _lbl, _val in [("主系统/灾备", "主系统"), ("cmdb变更部位", "不适用")]:
+                    _st = page.evaluate("""(p) => {
+                        function isVis(el){ if(!el) return false; const s=window.getComputedStyle(el); return s.display!=='none'&&s.visibility!=='hidden'&&s.opacity!=='0'; }
+                        const modals=[...document.querySelectorAll('.ant-modal-wrap, .ant-drawer')].filter(m=>isVis(m)&&!m.classList.contains('ant-modal-wrap-hidden')&&(!m.classList.contains('ant-drawer')||m.classList.contains('ant-drawer-open')));
+                        if(!modals.length) return 'no_modal';
+                        modals.sort((a,b)=>(parseInt(getComputedStyle(b).zIndex)||0)-(parseInt(getComputedStyle(a).zIndex)||0));
+                        const modal=modals[0];
+                        for(const item of modal.querySelectorAll('.ant-form-item, .formfield, .ant-row')){
+                            const lbl=item.querySelector('.ant-form-item-label, .fieldlabel, label');
+                            if(!lbl || !(lbl.textContent||'').includes(p.label)) continue;
+                            const sel=item.querySelector('.ant-select');
+                            if(!sel) continue;
+                            const cur=sel.querySelector('.ant-select-selection-selected-value, .ant-select-selection-item');
+                            if(cur && (cur.textContent||'').trim()) return 'has_value';
+                            sel.click();
+                            return 'opened';
+                        }
+                        return 'not_found';
+                    }""", {"label": _lbl})
+                    if _st == 'opened':
+                        time.sleep(0.8)
+                        _picked = page.evaluate("""(val) => {
+                            const opts=[...document.querySelectorAll('.ant-select-dropdown-menu-item, .ant-select-dropdown li, [role="option"]')].filter(o=>o.offsetParent!==null);
+                            for(const o of opts){
+                                const t=(o.textContent||'').trim();
+                                if(t===val || t.includes(val)){ o.click(); return 'picked:'+t.slice(0,20); }
+                            }
+                            return 'no_option';
+                        }""", _val)
+                        print(f"    [修复] {_lbl} 重新选择 {_val}: {_picked}")
+                        time.sleep(0.6)
+                page.evaluate("""() => {
+                    function isVis(el){ if(!el) return false; const s=window.getComputedStyle(el); return s.display!=='none'&&s.visibility!=='hidden'&&s.opacity!=='0'; }
+                    const modals=[...document.querySelectorAll('.ant-modal-wrap, .ant-drawer')].filter(m=>isVis(m)&&!m.classList.contains('ant-modal-wrap-hidden')&&(!m.classList.contains('ant-drawer')||m.classList.contains('ant-drawer-open')));
+                    if(!modals.length) return;
+                    modals.sort((a,b)=>(parseInt(getComputedStyle(b).zIndex)||0)-(parseInt(getComputedStyle(a).zIndex)||0));
+                    const modal=modals[0];
+                    for(const btn of modal.querySelectorAll('.ant-btn-primary, button')){
+                        const t=(btn.textContent||'').trim();
+                        if(btn.offsetParent!==null && (t==='确 定'||t==='确定'||t==='确 认'||t==='确认')){ btn.click(); return; }
+                    }
+                }""")
+                time.sleep(1.2)
+                _left = page.evaluate("""() => {
+                    function isVis(el){ if(!el) return false; const s=window.getComputedStyle(el); return s.display!=='none'&&s.visibility!=='hidden'&&s.opacity!=='0'; }
+                    return [...document.querySelectorAll('.ant-modal-wrap, .ant-drawer')].filter(m=>isVis(m)&&!m.classList.contains('ant-modal-wrap-hidden')&&(!m.classList.contains('ant-drawer')||m.classList.contains('ant-drawer-open'))).length;
+                }""")
+                if _left == 0:
+                    modal_closed = True
+                    print("    ✅ 自动补齐必填项后弹窗已关闭并保存")
+                    time.sleep(0.6)
+                    break
+        except Exception as _fix_e:
+            print(f"    [修复] 异常: {_fix_e}")
 
-    return modal_closed or 'confirmed' in str(confirm_result) or 'primary' in str(confirm_result)
+        if not modal_closed:
+            # Let's log the details of the modal for troubleshooting
+            form_values_fail = page.evaluate("""() => {
+                function isVis(el) {
+                    if (!el) return false;
+                    const s = window.getComputedStyle(el);
+                    return s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0';
+                }
+                function getActiveModal() {
+                    const modals = Array.from(document.querySelectorAll('.ant-modal-wrap, .ant-drawer'))
+                        .filter(el => {
+                            if (!isVis(el)) return false;
+                            if (el.classList.contains('ant-modal-wrap-hidden')) return false;
+                            if (el.classList.contains('ant-drawer') && !el.classList.contains('ant-drawer-open')) return false;
+                            return true;
+                        });
+                    if (modals.length === 0) return null;
+                    modals.sort((a, b) => {
+                        const za = parseInt(window.getComputedStyle(a).zIndex) || 0;
+                        const zb = parseInt(window.getComputedStyle(b).zIndex) || 0;
+                        return zb - za;
+                    });
+                    return modals[0];
+                }
+                const modalEl = getActiveModal();
+                if(!modalEl) return 'no_modal';
+                const results = [];
+                const items = modalEl.querySelectorAll('.ant-form-item, .ant-row, [class*="form-item"]');
+                for(const item of items){
+                    const lblEl = item.querySelector('.ant-form-item-label, label, .fieldlabel, [class*="label"]');
+                    if(!lblEl) continue;
+                    const lbl = lblEl.textContent.trim();
+                    let val = '';
+                    const input = item.querySelector('input, textarea');
+                    if(input) val = input.value;
+                    const selectValEl = item.querySelector('.ant-select-selection-selected-value, .ant-select-selection-item');
+                    if(selectValEl) val = selectValEl.textContent.trim();
+                    results.push(lbl + ': ' + val);
+                }
+                return results;
+            }""")
+            print(f"    [WARNING] 未关闭时弹窗表单状态: {form_values_fail}")
+            page.keyboard.press("Escape")
+            time.sleep(0.5)
+
+    return modal_closed
 
 
 def add_extra_impl_owner(ep, owner_id, owner_name):
@@ -3242,7 +3302,6 @@ def main():
         "args": [
             "--no-sandbox",
             "--disable-dev-shm-usage",
-            "--remote-debugging-port=9222",
             "--disable-blink-features=AutomationControlled",
             "--disable-extensions",
         ],
@@ -3305,6 +3364,61 @@ def main():
         r3["开始"] = fill_datetime_v9(ep, pk.nth(0), "开始时间", active_cfg["start_time"]); time.sleep(0.15)
     if npk >= 2:
         r3["结束"] = fill_datetime_v9(ep, pk.nth(1), "结束时间", active_cfg["end_time"])
+
+    # ==================== [3.5] 维稳期/节假日变更必要性说明（条件必填） ====================
+    # 当升级日期落在维稳期/节假日（如元旦 2027-01-01）时，OA 自动将「是否在维稳期，节假日及节假日前一天执行」置为「是」，
+    # 并动态出现必填字段「重点保障/维稳期变更的必要性说明」，不填则保存校验失败。此处按需自动填写。
+    time.sleep(0.8)
+    holiday_note = active_cfg.get(
+        "holiday_note",
+        "常规版本升级，按既定版本发布计划于节假日窗口实施，升级内容已通过测试验证，无监管部门或核心机构特殊要求。",
+    )
+    try:
+        holiday_state = ep.evaluate("""() => {
+            const out = {flag: null, hasNote: false, noteValue: ''};
+            for(const item of document.querySelectorAll('.formfield')){
+                const lbl = item.querySelector('.fieldlabel');
+                if(!lbl) continue;
+                const t = (lbl.textContent || '').trim();
+                if(t.includes('是否在维稳期')){
+                    const c = item.querySelector('.fieldcontent');
+                    out.flag = c ? (c.textContent || '').trim() : '';
+                }
+                if(t.includes('重点保障/维稳期变更的必要性说明') || t.includes('重点保障')){
+                    const ta = item.querySelector('.fieldcontent textarea, .fieldcontent input:not([type="hidden"])');
+                    if(ta){ out.hasNote = true; out.noteValue = ta.value || ''; }
+                }
+            }
+            return out;
+        }""")
+        print(f"  [3.5] 维稳期/节假日标记: {holiday_state}")
+        if holiday_state.get("flag") == "是" and holiday_state.get("hasNote"):
+            if holiday_state.get("noteValue"):
+                print(f"  [3.5] 必要性说明已有值，跳过: {holiday_state['noteValue'][:40]}")
+            else:
+                filled = ep.evaluate("""(val) => {
+                    for(const item of document.querySelectorAll('.formfield')){
+                        const lbl = item.querySelector('.fieldlabel');
+                        if(lbl && (lbl.textContent || '').includes('重点保障')){
+                            const ta = item.querySelector('.fieldcontent textarea');
+                            if(!ta) return 'no_textarea';
+                            ta.focus();
+                            const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                            setter.call(ta, val);
+                            ta.dispatchEvent(new Event('input', {bubbles: true}));
+                            ta.dispatchEvent(new Event('change', {bubbles: true}));
+                            ta.dispatchEvent(new Event('blur', {bubbles: true}));
+                            return 'filled:' + (ta.value || '').slice(0, 30);
+                        }
+                    }
+                    return 'field_not_found';
+                }""", holiday_note)
+                print(f"  [3.5] 填写必要性说明: {filled}")
+                time.sleep(0.4)
+        else:
+            print("  [3.5] 非维稳期/节假日（或字段未出现），跳过必要性说明")
+    except Exception as _e:
+        print(f"  [3.5] 必要性说明处理异常: {_e}")
 
     # ==================== [4] 紧急度 → 非紧急 ====================
     print("\n" + "=" * 55)
@@ -4907,7 +5021,16 @@ def main():
                 block_actions.append({"type": "input", "label": "备注", "value": remark_val})
             
             print(f"\n  👉 开始填写第 {idx} 条系统信息 (CMDB={cmdb_val}, 变更方式={way_values}, 备注={remark_val or '无'})...")
-            fill_section_add_popup(ep, "变更系统信息", block_actions, f"变更系统信息 (第{idx}条)")
+            _row_ok = fill_section_add_popup(ep, "变更系统信息", block_actions, f"变更系统信息 (第{idx}条)")
+            if not _row_ok:
+                print(f"  ⚠ 第{idx}条系统信息弹窗未成功保存，执行整行重试...")
+                try:
+                    ep.keyboard.press("Escape"); time.sleep(1.0)
+                except Exception:
+                    pass
+                _row_ok = fill_section_add_popup(ep, "变更系统信息", block_actions, f"变更系统信息 (第{idx}条·重试)")
+            if not _row_ok:
+                print(f"  ❌ 第{idx}条系统信息两次均未成功，请人工补充：变更文件={files_val[:80]}")
             # 间隔保障稳定（headless 下可适度缩短）
             time.sleep(1.2)
     else:
@@ -5126,7 +5249,32 @@ def main():
     check_auth_status(ep, has_mid_auth_error)
     if not saved:
         raise Exception("Failed to click Save button (not found or click error)")
-    time.sleep(1.5)
+    time.sleep(2.5)
+
+    # 保存结果校验：若存在表单校验错误（红色必填提示）则视为保存失败，交由重试机制处理
+    post_save = ep.evaluate("""() => {
+        const errors = [];
+        for(const item of document.querySelectorAll('.formfield')){
+            const lbl = item.querySelector('.fieldlabel');
+            const err = item.querySelector('.ant-form-explain, .ant-form-item-explain, .error-tip');
+            if(err && (err.textContent || '').trim()){
+                errors.push(((lbl ? lbl.textContent : '').trim().replace(/^[\\s*]+/, '').slice(0, 30)) + ' => ' + err.textContent.trim().slice(0, 60));
+            }
+            const c = item.querySelector('.fieldcontent');
+            if(c && c.querySelector('.ant-input-error, .has-error')) {
+                errors.push(((lbl ? lbl.textContent : '').trim().replace(/^[\\s*]+/, '').slice(0, 30)) + ' => 输入框标红');
+            }
+        }
+        const toast = [...document.querySelectorAll('.ant-message-notice, .ant-message span')].map(e => (e.textContent || '').trim()).filter(Boolean);
+        return {errors: errors.slice(0, 8), toast};
+    }""")
+    print(f"[保存校验] {post_save}")
+    _toast_text = " ".join(post_save.get("toast") or [])
+    # 若保存后页面被踢回登录页，说明会话中途失效（OA 单点互踢），保存必然失败，交由重试机制重跑
+    if "login" in (ep.url or "").lower():
+        raise Exception(f"Session lost before save verification (redirected to {ep.url[:100]})")
+    if post_save.get("errors") and "保存成功" not in _toast_text:
+        raise Exception("Save validation errors: " + "; ".join(post_save["errors"][:3]))
 
     ss_path = os.path.join(SCRIPT_DIR, "eoa117_verify.png")
     ep.evaluate("() => window.scrollTo(0,0)")

@@ -68,6 +68,12 @@ def main():
                     help="配合 --check-md：跳过检1 内容比对（省 1 次 query_requirement 请求）")
     ap.add_argument("--wishdate", choices=("md", "platform"), default="md",
                     help="配合 --check-md：检4 口径偏好 md=按纪要（默认）/ platform=按平台 wishDate")
+    mg = ap.add_mutually_exclusive_group()
+    mg.add_argument("--minutes-only", dest="minutes_only", action="store_true",
+                    help="配合 --check-md：强制按「仅新增会议纪要」场景（检4 降级 ℹ️ 提示）")
+    mg.add_argument("--full-review", dest="minutes_only", action="store_false",
+                    help="配合 --check-md：强制按「完成评审」场景（检4 输出 A/B 两案）")
+    ap.set_defaults(minutes_only=None)
     a = ap.parse_args()
 
     url, headers = load_server()
@@ -92,7 +98,8 @@ def main():
         summarize(data)
 
     if a.check_md:
-        _run_preflight(a.check_md, a.demandId, url, headers, resp, a.skip_diff, a.wishdate)
+        _run_preflight(a.check_md, a.demandId, url, headers, resp, a.skip_diff, a.wishdate,
+                       minutes_only=a.minutes_only)
 
     if not a.parse and not a.check_md:
         print(json.dumps(resp, ensure_ascii=False, indent=2)[:5000])
@@ -103,7 +110,7 @@ RE_FRONTMETA_UPDATED = re.compile(r"^updated:\s*(\d{4}-\d{2}-\d{2})", re.M)
 
 
 def _run_preflight(md_path, demand_id, url, headers, flow_resp, skip_diff=False,
-                   wishdate="md"):
+                   wishdate="md", minutes_only=None):
     """Step 3.5 评审前四检+纪要一致性（2026-12-08 起由 md_preflight.py 承接，替代原单点时间比对）。
 
     ①内容漂移（权威，逐行 diff 平台 description vs 本地一/二章）
@@ -122,7 +129,8 @@ def _run_preflight(md_path, demand_id, url, headers, flow_resp, skip_diff=False,
         return
     try:
         run_checks(md_path, demand_id, url=url, headers=headers,
-                   skip_diff=skip_diff, flow_data=data, wishdate_pref=wishdate)
+                   skip_diff=skip_diff, flow_data=data, wishdate_pref=wishdate,
+                   minutes_only=minutes_only)
     except Exception as e:
         print("  [提示] 四检异常（%s），回退仅时间比对" % str(e)[:160], file=sys.stderr)
         _check_md_sync(flow_resp, md_path)

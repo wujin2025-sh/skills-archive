@@ -93,6 +93,27 @@ def get_files(dir_path, ext_filter=None, prefix_filter=None):
     return sorted(files)
 
 
+def get_files_recursive(dir_path):
+    """递归获取目录下所有文件（相对路径，忽略隐藏文件如 .DS_Store），按路径排序。
+
+    升级包的 table/ 目录实际可能是嵌套结构，例如：
+      table/04.upd_table/run/upd_table_index_T202608344_caijingwen.sql
+      table/0_表结构升级计划_T202403205.xls
+    仅扫描目录顶层会漏掉子目录里的脚本，因此这里做递归收集。
+    """
+    if not os.path.isdir(dir_path):
+        return []
+    results = []
+    for root, dirs, files in os.walk(dir_path):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+        for f in sorted(files):
+            if f.startswith('.'):
+                continue
+            rel = os.path.relpath(os.path.join(root, f), dir_path)
+            results.append(rel.replace(os.sep, '/'))
+    return results
+
+
 def section(title, files_text, location, method, note=None, is_cszx=False):
     """构建一个分类段落的行列表"""
     if is_cszx:
@@ -220,7 +241,8 @@ def generate(version_dir, is_cszx=False):
         lines.append('')
 
     # ========== table ==========
-    table_files = get_files(os.path.join(current_dir, 'table'))
+    # table/ 目录可能是嵌套结构（如 table/04.upd_table/run/*.sql），需递归收集
+    table_files = get_files_recursive(os.path.join(current_dir, 'table'))
     if table_files:
         files_text = ' '.join(table_files) if is_cszx else 'table目录下文件'
         default_note = None if is_cszx else '按目录序号执行'
