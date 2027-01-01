@@ -684,12 +684,13 @@ def build_html(spec, theme_override=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="根据 JSON 规范构建 1:1 证券宣介海报 HTML/PNG")
+    parser = argparse.ArgumentParser(description="根据 JSON 规范构建 1:1 证券宣介海报 HTML/PNG（支持 --dual 单 JSON 一键双出）")
     parser.add_argument("spec", help="海报内容 JSON 文件路径")
     parser.add_argument("-o", "--output", help="输出 HTML 路径（默认与 JSON 同名 .html）")
     parser.add_argument("--theme", choices=["v3", "v2", "onescreen"], help="覆盖 JSON 中的 theme（v3 / v2 / onescreen）")
+    parser.add_argument("--dual", action="store_true", help="单份 JSON 同步产出长图版（v3）与群分享一屏竖版（onescreen）")
     parser.add_argument("--render", action="store_true", help="生成 HTML 后立即调用 render_poster.py 导出 PNG")
-    parser.add_argument("--png", help="指定导出 PNG 路径（配合 --render）")
+    parser.add_argument("--png", help="指定导出 PNG 路径（配合 --render，非 --dual 模式）")
     parser.add_argument("--scale", type=int, default=2, help="PNG 导出倍率（默认 2）")
     parser.add_argument("--strict", action="store_true", help="透传给 render_poster.py：Lint 检出违规时阻断导出")
     parser.add_argument("--no-lint", action="store_true", help="透传给 render_poster.py：跳过合规 Lint")
@@ -701,27 +702,52 @@ def main():
     with open(args.spec, "r", encoding="utf-8") as f:
         spec = json.load(f)
 
-    html_out = args.output or (os.path.splitext(args.spec)[0] + ".html")
-    out_dir = os.path.dirname(os.path.abspath(html_out))
+    base_html = args.output or (os.path.splitext(args.spec)[0] + ".html")
+    base_no_ext, _ = os.path.splitext(base_html)
+    out_dir = os.path.dirname(os.path.abspath(base_html))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
 
-    rendered = build_html(spec, theme_override=args.theme)
-    with open(html_out, "w", encoding="utf-8") as f:
-        f.write(rendered)
-    print(f"[SUCCESS] Poster HTML generated: {html_out}")
+    excluded = (spec.get("_meta") or {}).get("excludedPoints") or []
+    exclude_arg = ",".join(str(x).strip() for x in excluded if str(x).strip())
 
-    if args.render:
-        cmd = [sys.executable, os.path.join(SCRIPT_DIR, "render_poster.py"), html_out]
-        if args.png:
-            cmd.append(args.png)
-        cmd += ["--scale", str(args.scale)]
-        if args.strict:
-            cmd.append("--strict")
-        if args.no_lint:
-            cmd.append("--no-lint")
-        res = subprocess.run(cmd)
-        sys.exit(res.returncode)
+    # 决定要构建的 (theme, html_path, png_path, effective_spec) 列表
+    targets = []
+    if args.dual:
+        long_theme = args.theme if args.theme in ("v3", "v2") else spec.get("theme", "v3")
+        if long_theme == "onescreen":
+            long_theme = "v3"
+        targets.append((long_theme, base_html, base_no_ext + ".png", spec))
+        os_spec = dict(spec)
+        if isinstance(spec.get("onescreenOverrides"), dict):
+            os_spec.update(spec["onescreenOverrides"])
+        targets.append(("onescreen", base_no_ext + "-onescreen.html", base_no_ext + "-onescreen.png", os_spec))
+    else:
+        targets.append((args.theme, base_html, args.png, spec))
+
+    rc = 0
+    for theme_name, html_out, png_out, eff_spec in targets:
+        rendered = build_html(eff_spec, theme_override=theme_name)
+        with open(html_out, "w", encoding="utf-8") as f:
+            f.write(rendered)
+        print(f"[SUCCESS] Poster HTML generated: {html_out}")
+
+        if args.render:
+            cmd = [sys.executable, os.path.join(SCRIPT_DIR, "render_poster.py"), html_out]
+            if png_out:
+                cmd.append(png_out)
+            cmd += ["--scale", str(args.scale)]
+            if args.strict:
+                cmd.append("--strict")
+            if args.no_lint:
+                cmd.append("--no-lint")
+            if exclude_arg:
+                cmd += ["--exclude-terms", exclude_arg]
+            res = subprocess.run(cmd)
+            if res.returncode != 0:
+                rc = res.returncode
+
+    sys.exit(rc)
 
 
 if __name__ == "__main__":

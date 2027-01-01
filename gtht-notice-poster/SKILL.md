@@ -4,7 +4,7 @@ description: 证券/金融IT系统改造与新规通知宣介长图海报制作�
 disable: false
 ---
 
-# 证券/金融 IT 宣介长图海报制作技能 (Securities Notice Poster Skill) V3.6
+# 证券/金融 IT 宣介长图海报制作技能 (Securities Notice Poster Skill) V3.7
 
 本技能定义了证券金融行业（国泰君安/国泰海通风格）IT 新规宣贯、交易所业务规则变更、系统改造通知、业务上线提醒等场景的高端科技蓝长图与一屏竖版海报视觉规范、1:1 复刻级 Header 标头与自动化渲染工作流。
 
@@ -17,6 +17,7 @@ disable: false
 > - **V3.4（2026-11-24）**：补充多需求合并出图汇总规则；新增 Step 3.5 成图视觉自检闭环。
 > - **V3.5（2026-11-24）**：新增 **主题 C：一屏竖版（`onescreen`）** 高密度双栏速览模板（820px，手机一屏高清不压缩），移除无用的 PDF 与分段切图逻辑。
 > - **V3.6（2026-11-26）**：沉淀**海报精修规则库** `references/poster-polish-rules.md`（13 条默认规则 + 出图自检清单 + 微调速查表），把 PG202204-0325 多轮微调经验固化为首次出图默认行为；工作流新增 Step 2.5 精修自检门禁。规则覆盖：重磅卡三行与日期星期核实、"无改造"显式标注、验证归入业务关注、对照表优先、双版本同步、监管分级精简、内部代号脱敏、删除项防复活。
+> - **V3.7（2027-01-01）**：① `build_poster.py` 新增 `--dual` 参数，**单份 JSON 一键双出**（`v3` 长图 + `onescreen` 群分享竖版，支持 `onescreenOverrides` 微调），终结双版人肉同步；② `render_poster.py` 升级合规与微信防糊 Lint：新增内部表名/字段名、内部文件号/接口号、部署域代号、**日期星期日历校验**、**`_meta.excludedPoints` 删除项防复活拦截**、以及微信高宽比/体积预警与 Pillow 无损压缩；③ 新增 Step 1c **本地 MD 直读**（直连 `100_Projects/监管评估/` 与 `100_Projects/需求分析/`）；④ Step 4 默认归档至 `100_Projects/监管评估/png/`（保留 `.json`）并自动附带 **3 行微信群配套转发文案**。
 
 ---
 
@@ -36,15 +37,16 @@ disable: false
 ## 二、标准工作流程 (Standard Workflow)
 
 ```
-Step 0:  主题判定（新规长图 → v3 / 一屏竖版 → onescreen / 技术调整 → v2）
+Step 0:  主题判定（新规长图 → v3 / 一屏竖版 → onescreen / 需双版 → --dual / 技术调整 → v2）
+Step 1c: [优先] 本地 MD 直读（直接读取 100_Projects/监管评估/*.md 或 100_Projects/需求分析/*.md 提取要点）
 Step 1b: [按需] 史诗编号 → 下辖需求清单（scripts/query_epic_demands.py）
 Step 1a: [按需] 抓取科技平台评审纪要（mcp__kjptai__query_requirement → 确认摘要）
-Step 1:  内容提取与清洗（隐藏 R/PG 单号与人名工号、归并低延时域名称、统计系统套数）
-Step 2:  生成海报 HTML（推荐写 JSON 调 scripts/build_poster.py；复杂定制时读取 templates/ 模板手改）
+Step 1:  内容提取与清洗（隐藏单号/人名/表名/文件号/域号、归并低延时域名称、统计系统套数）
+Step 2:  生成海报 JSON & HTML（调 scripts/build_poster.py，支持 --dual 一键双出与 _meta.excludedPoints 防复活）
 Step 2.5: 精修规则自检（首次出图即套用 references/poster-polish-rules.md 的 13 条默认规则，不等用户逐条指出）
-Step 3:  导出 2x Retina PNG + 自动合规/排版 Lint（scripts/render_poster.py）
-Step 3.5: 视觉自检闭环（调用 read_file 查看生成的 PNG，按精修清单 + Lint 巡检标题换行、卡片留白、配色对比与高度比例）
-Step 4:  结果呈现（Markdown 嵌入 PNG + HTML/PNG 文件链接；纪要来源附 PingCode 链接）
+Step 3:  导出 2x Retina PNG + 自动合规/日历/微信防糊 Lint（scripts/render_poster.py --strict）
+Step 3.5: 视觉自检闭环（调用 read_file 查看生成的 PNG，巡检标题换行、卡片留白、配色对比与高宽比）
+Step 4:  归档与呈现（默认归档至 100_Projects/监管评估/png/ 并保留 .json，嵌入 PNG + 固定附带 3 行微信群转发文案）
 ```
 
 ### 关键步骤门禁
@@ -82,11 +84,14 @@ Step 4:  结果呈现（Markdown 嵌入 PNG + HTML/PNG 文件链接；纪要来�
 PY=/Users/wujin/.workbuddy/binaries/python/envs/default/bin/python
 SKILL=/Users/wujin/.workbuddy/skills/gtht-notice-poster
 
-# 1. [推荐] JSON 规范 → HTML + 2x Retina PNG（支持 --theme v3|v2|onescreen 一键切换）
+# 1. [推荐] 单份 JSON → 一键双出（v3 长图 + onescreen 群分享竖版）并强制合规 Lint
+$PY $SKILL/scripts/build_poster.py poster.json -o poster.html --dual --render --strict [--scale 2]
+
+# 1b. 单主题构建（支持 --theme v3|v2|onescreen 一键切换）
 $PY $SKILL/scripts/build_poster.py poster.json -o poster.html --render [--theme onescreen] [--strict] [--scale 2]
 
-# 2. 已有 HTML → 导出 2x Retina PNG
-$PY $SKILL/scripts/render_poster.py <html路径> [输出png路径] [--width N] [--scale N] [--strict] [--no-lint]
+# 2. 已有 HTML → 导出 2x Retina PNG（支持 --exclude-terms 防删除项复活）
+$PY $SKILL/scripts/render_poster.py <html路径> [输出png路径] [--width N] [--scale N] [--strict] [--no-lint] [--exclude-terms "词1,词2"]
 
 # 3. 按史诗编号查询下辖需求（只读，接口 + 大宽表双路径；共享缓存 ~/.cache/gtht/sheet_rows_cache.pkl）
 $PY $SKILL/scripts/query_epic_demands.py PG202204-0243 [--fresh] [--json] [--session <storage_state.json>]
