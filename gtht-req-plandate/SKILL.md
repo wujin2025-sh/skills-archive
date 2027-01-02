@@ -1,8 +1,6 @@
 ---
 name: adjust-plandelidate
-description: '调整国泰海通金融科技平台需求管理中的「需求预计上线时间」与「需求预计交付验收时间」两个字段。支持按需求编号（R26xxxxxxx）或史诗编号（E/PG 开头）批量修改。基于 adjust-plandate 的「修改排期」弹窗逻辑，自动打开需求详情页 → 点击「修改排期」→ 在「需求排期确认」弹窗中修改两个日期字段并提交保存，支持 Session 免登录态复用、单会话批量执行、幂等跳过。参考 adjust-plandate skill 实现。
-
-  触发词：/adjust-plandelidate、adjust-plandelidate、调整需求计划交付时间、修改需求交付时间、调整需求交付验收时间、修改需求预计上线时间、修改需求预计交付验收时间、需求排期修改、需求交付时间、gtht-req-plandate、Rxxxx 修改交付时间、史诗 修改交付时间。'
+description: "批量修改国泰海通科技平台「需求预计上线时间」与「需求预计交付验收时间」，支持按需求号或史诗号(E/PG)幂等更新。触发词：/adjust-plandelidate、修改需求交付时间、修改预计上线时间、gtht-req-plandate。"
 disable: false
 ---
 

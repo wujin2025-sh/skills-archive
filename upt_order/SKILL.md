@@ -1,16 +1,6 @@
 ---
 name: upt_order
-description: '国泰海通全连接平台 EOA117 IT运维申请单通用自动填写工具。支持集中交易系统 (jzjy)、参数中心 (cszx)、95信创域 (95xinchuang)、98创新域
-  (98chuangxin) 等系统的子版本上线发布表单填报。通过 Playwright 登录，自动填写表单各字段与弹窗，最终保存并截图确认。
-  已融合 spb-extract（自动从版本文件夹提取变更内容生成 upt_content.txt，无需手动执行 spb-extract）。
-  已融合 Artifactory：输入 `/upt_order jzjy 20261106`（关键词含 8 位日期）时，自动从 Artifactory 制品库
-  (http://10.120.188.223:8082/artifactory/jyxt-JZJYPT-generic-prod-local/{日期}/，精确目录 404 时模糊匹配日期前缀目录如 20261223_hoth) 下载**编号最大的压缩包**
-  （如 SPB-V0.26.11.6-05.zip），解压到本地 jzjy/ 目录并提取变更内容；「版本地址」字段填入该目录地址并说明「取该目录下编号最大的压缩包」
-  （不写死具体包名，不再读取云盘链接），jzjy 实施负责人固定为张博闻(111483) + 张永军(108728) 两人，后续升级单填写逻辑不变。
-
-  触发词：升级单、EOA117、IT运维申请单、子版本上线、变更系统升级、提交升级单。
-
-  '
+description: "国泰海通 EOA117 IT运维申请单自动填报工具（jzjy/cszx/95信创域/98创新域），支持 Artifactory 自动下最大包、提取变更内容并保存截图。触发词：升级单、EOA117、IT运维申请单、子版本上线、upt_order。"
 disable: false
 ---
 

@@ -1,9 +1,6 @@
 ---
 name: spb-mail
-description: '国泰海通版本发布邮件内容生成工具。根据中心+日期，从 SVN 获取当日提交记录（分支级过滤）、 从 Excel 读取 Task 信息、计算升级包
-  MD5，生成结构化 TXT + HTML 邮件内容，并支持一键自动保存草稿及发送邮件。 已融合 spb-check：自动定位版本包文件夹并与 excel_output.txt（或
-  upt_excel_output.txt）做双向内容核对，核对结果一并写入邮件正文。 支持多中心配置（JZJY集中交易、CSZX参数中心），区分 Task新增/更新
-  双模式。 触发词：版本邮件、发布邮件、release mail、版本报告、release report、发版邮件、 生成邮件、邮件内容、发邮件、发送版本邮件、spb-mail、spb-check、版本包比对。'
+description: "国泰海通版本发布邮件生成与版本包双向核对工具（JZJY/CSZX）：汇总 SVN 提交、Task 与 MD5，生成 TXT/HTML 邮件并自动存草稿。触发词：版本邮件、发布邮件、spb-mail、spb-check、版本包比对。"
 disable: false
 ---
 

@@ -1,15 +1,6 @@
 ---
 name: gtht-accept-review
-description: 国泰海通科技平台（fintech.gtht.com.cn）需求受理与完成评审一体化技能（纯 MCP 版，状态感知幂等）。 完全通过 kjptai
-  科技平台 MCP 协议访问（服务端鉴权，无需本机登录态、无需浏览器、无需网页抓取）。 先查需求详情与流程状态，按状态分派：待受理 → 调用 accept_requirement
-  受理（待受理→讨论中）； 已受理（讨论中）→ **跳过受理**，直接调用 review_requirement 完成评审（讨论中→待拆分）； 已评审（待拆分）→
-  **跳过受理、跳过评审**，仅调用 add_requirement_review_minutes 新增会议纪要。 全程幂等：已受理不再受理、已评审不再评审，仅补充/更新会议纪要。
-  共同受理人场景：当当前用户（吴进-125360）为需求「共同受理人」时，**无论需求状态如何**（待受理/讨论中/待拆分/开发中等），仅调用 add_requirement_review_minutes 新增会议纪要（不执行受理、不执行评审），纪要来源读取用户本地修改后的 md 文件。
-  自动解析 `ba-to-dev` 产出的需求分析 Markdown 文档，提取需求编号、评审纪要正文、预计上线日期等要素， 构造评审参数（subdivisionType=普通业务功能、isService
-  按业务域判定、title=需求名称_日期、 reviewDeliveryTime 从纪要预计上线日期提取、mettingSummary=纪要正文 HTML）。
-  两段式确认协议：调用 prepare 后向用户展示摘要，用户在对话中明确确认后携带令牌完成提交（WorkBuddy
-  客户端不渲染确认卡片，令牌不可见，须 HTTP 直连 kjptai MCP 提取）。 支持 `--yes`/`--auto` 预授权：
-  命令显式携带时跳过对话确认自动提交（落库参数与两段式完全一致，默认仍两段式确认；`--yes` 同时跳过 Step 5 最终验证查询，信任提交成功响应）。 触发词：受理需求、受理、完成评审、完成需求评审、需求受理、accept-review、gtht-accept-review。
+description: "国泰海通科技平台需求受理、完成评审与补充评审纪要一体化工具（纯 kjptai MCP，状态感知幂等，支持 --yes 预授权与共同受理人仅写纪要）。触发词：受理需求、完成评审、需求受理、accept-review、gtht-accept-review。"
 disable: false
 ---
 

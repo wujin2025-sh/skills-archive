@@ -1,11 +1,6 @@
 ---
 name: db-schema-query
-description: 数据库表结构与表字段极速查询（查表 / 表字段 / 表结构 / 字段注释 / 数据库连接）。优先 dbq 直连（统一启动器自动选脚本+Python 环境，凭据经环境变量/交互输入不落盘）；
-  dbx MCP 作为降级路径（已配置凭据实例秒级返回，但部分实例 1045 频繁）。内置已核验的四套库表分布参考
-  （dys 低延时 tradingdb.t_order / 集中清算 node_orderrec / 集中交易 SQL Server run.dbo.orderrec / 参数中心后台 SQL Server paramcfg），支持列库、列表、按表查字段
-  （名称/类型/长度/键/注释）、按关键字搜表与搜字段。MySQL/OceanBase 用 /usr/local/bin/python3（自带 pymysql），SQL Server 用
-  workbuddy python3（自带 pymssql，TDS 7.0）。触发词：数据库查询、查表、查字段、表结构、字段查询、表字段、字段注释、查数据库、
-  数据库表、db-query、schema-query、information_schema、查低延时表、dys 表、集中交易表、orderrec。
+description: "数据库表结构与字段极速查询（优先 dbq 直连，dbx MCP 兜底），覆盖 dys/集中清算/集中交易/参数中心四库，支持搜表、查字段与注释。触发词：数据库查询、查表、查字段、表结构、db-query、orderrec。"
 metadata:
   agent_created: true
 disable: false

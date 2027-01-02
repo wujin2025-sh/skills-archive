@@ -1,30 +1,6 @@
 ---
 name: gtht-story-split
-description: '国泰海通科技平台（fintech.gtht.com.cn）需求 Story 极速自动拆分与技术评估发起技能（纯 MCP 版）。
-
-  完全通过 kjptai 科技平台 MCP 协议访问（服务端鉴权，无需本机登录态、无需浏览器、无需网页抓取、无需任何 Python 脚本）。
-
-  按需求编号调用 mcp__kjptai__query_requirement 获取需求要素、mcp__kjptai__query_requirement_flow
-  获取流程/可执行操作/存量 Story（幂等检查），
-
-  再调用 mcp__kjptai__create_story 在需求下逐条创建 Story
-
-  （两段式确认：prepare 返回 READY_TO_CONFIRM → 用户确认 → confirmed 提交；系统模板套用、Story 名称=需求名称/【配合测试】前缀、业务验收属性推断、需求内容完全继承父需求不加工、
-
-  所属系统标签/二级需求类型/是否影响灰度升级等扩展属性填写），
-
-  拆分完成后调用 mcp__kjptai__start_technical_evaluation 发起技术评估（同样两段式确认）。
-
-  可选：mcp__kjptai__split_story_to_tasks(storyNo=...) 把单个 Story 进一步拆成 Task 草稿。
-
-  支持自动解析 `ba-to-dev` 产出的需求分析 Markdown 文档（提取需求编号、改造范围、联测涉及系统、灰度影响与业务验收推断），
-
-  或直接按需求编号与系统清单进行拆分。
-  仅当需求涉及「个微交易引擎 UTE」修改或命中「个微」「98」「G1」「创新域」关键词时主动提示拆「低延时交易系统（创新域）」创新域 Story（只提示不擅自创建），其余一律信创域。该创新域业务称谓=**大集中创新域（98 创新域）**，**不是「两融创新域」**，汇报/提示语严禁使用后者（详见下方「域家族称谓正名」段）。
-
-  触发词：拆分Story、拆Story、Story拆分、自动拆分Story、发起技术评估、新增Story、ba-to-dev拆分、拆Task。
-
-  '
+description: "国泰海通科技平台需求 Story 自动拆分、发起技术评估与拆 Task 工具（纯 kjptai MCP，支持解析 ba-to-dev MD、大集中创新域提示与两段式确认）。触发词：拆分Story、拆Story、发起技术评估、拆Task、gtht-story-split。"
 disable: false
 ---
 
